@@ -42,10 +42,12 @@ TRAJECTORY_SCHEMA_VERSION = 1
 def _state_dict(model, data, step: int, actuator_map: dict, sensor_map: dict) -> dict:
     """Serialize the current simulation state as a JSON-ready dict."""
     sensor_readings = {}
-    for i, name in enumerate(sensor_map.keys()):
+    # sensor_adr / sensor_dim live on MjModel, not MjData (AttributeError crashed every
+    # model with sensors on its first state write).
+    for name, i in sensor_map.items():
         try:
-            adr = data.sensor_adr[i]
-            dim = data.sensor_dim[i]
+            adr = int(model.sensor_adr[i])
+            dim = int(model.sensor_dim[i])
             sensor_readings[name] = data.sensordata[adr : adr + dim].tolist()
         except (IndexError, ValueError):
             sensor_readings[name] = []
