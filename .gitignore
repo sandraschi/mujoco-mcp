@@ -19,3 +19,7 @@ models/
 jobs/
 reports/
 .coverage
+
+# editor and agent backup files
+*.bak-*
+*.bak_*
