@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/sandraschi/mujoco-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/sandraschi/mujoco-mcp/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
-[![FastMCP](https://img.shields.io/badge/FastMCP-3.4-blue)](https://github.com/jlowin/fastmcp)
+[![FastMCP](https://img.shields.io/badge/FastMCP-4.2-blue)](https://github.com/jlowin/fastmcp)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
@@ -48,7 +48,7 @@ Open theDashboard at `http://127.0.0.1:11047` → **MuJoCo** (engine deep dive) 
 | Layer | Tech | Why |
 |-------|------|-----|
 | **Physics** | MuJoCo `>=4.2,<5` (C, autodiff) | Soft contact, elliptic cone, built-in derivatives — 10–50× realtime on one CPU |
-| **MCP** | FastMCP `>=3.4.4,<4` (Python) | `@mcp.tool(annotations=)` + `@mcp.resource` + `@mcp.prompt` + `ctx.sample` + Prefab cards |
+| **MCP** | FastMCP `>=4.2,<5` (Python) | `@mcp.tool(annotations=)` + `@mcp.resource` + `@mcp.prompt` + `ctx.sample` + Prefab cards |
 | **Backend** | FastAPI + Uvicorn on `web_sota.backend.server:app` | REST `/api/*` + MCP streamable HTTP `/mcp` + WebSocket `/ws/sim/{job}` + CORS for Tauri/Tailscale |
 | **IPC** | `_sim_runner.py` subprocess + JSON files (`state.json`, `control.json`, `metadata.json`) | Crash isolation — a bad MJCF cannot kill the MCP server |
 | **Webapp** | React 19 + Vite 6 + Tailwind 4 + Zustand 5 + Three.js 0.185 + OrbitControls | Dark Slate-950, Lucide not emoji, `store/llm.ts` LLM global, `lib/use-zoom` Tauri zoom |
@@ -253,7 +253,7 @@ AI features use the LLM through the `/api/llm/chat` endpoint, with auto-discover
 mujoco-mcp runs simulations as isolated subprocesses (one per job), communicating over JSON files on disk for crash isolation. The server uses a state machine (SimState: IDLE → MODEL_LOADED → STARTING → RUNNING → STOPPING → STOPPED/CRASHED) for lifecycle management.
 
 ```
-MCP Client  ──►  mujoco-mcp (FastMCP 3.4)
+MCP Client  ──►  mujoco-mcp (FastMCP 4.2)
                         │
               ┌─────────┴──────────┐
               │  Job Scheduler      │
