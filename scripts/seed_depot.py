@@ -1,15 +1,15 @@
-"""Seed the mujoco-mcp model depot with the seven models the README promises.
+"""Seed the mujoco-mcp model depot with the starter models the README promises.
 
 Run from repo root with the project venv:
     .venv\\Scripts\\python.exe scripts\\seed_depot.py
 """
+
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-import httpx
-from mujoco_mcp.server import MODEL_DIR, _load_depot, _parse_mjcf, _save_depot
+from mujoco_mcp.server import MODEL_DIR, _register_model
 
 GYM_RAW = "https://raw.githubusercontent.com/Farama-Foundation/Gymnasium/main/gymnasium/envs/mujoco/assets"
 
@@ -69,34 +69,22 @@ HANDWRITTEN = {
 
 
 def main() -> None:
-    import mujoco  # validate every model actually loads
-
-    depot = _load_depot()
     ok, failed = [], []
-
+    sources = dict(DOWNLOAD)
     for name, xml in HANDWRITTEN.items():
-        dest = MODEL_DIR / f"{name}.xml"
-        dest.write_text(xml, encoding="utf-8")
-        try:
-            mujoco.MjModel.from_xml_path(str(dest))
-            depot[name] = {"uri": "builtin", "path": str(dest.resolve()), "metadata": _parse_mjcf(str(dest))}
-            ok.append(name)
-        except Exception as e:
-            failed.append((name, str(e)))
+        src = MODEL_DIR / ".seed" / f"{name}.xml"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text(xml, encoding="utf-8")
+        sources[name] = str(src)
 
-    for name, url in DOWNLOAD.items():
-        dest = MODEL_DIR / f"{name}.xml"
-        try:
-            resp = httpx.get(url, follow_redirects=True, timeout=60)
-            resp.raise_for_status()
-            dest.write_bytes(resp.content)
-            mujoco.MjModel.from_xml_path(str(dest))
-            depot[name] = {"uri": url, "path": str(dest.resolve()), "metadata": _parse_mjcf(str(dest))}
+    # _register_model fetches includes and meshes and compiles each model before registering.
+    for name, uri in sources.items():
+        result = _register_model(uri, name)
+        if result.get("success"):
             ok.append(name)
-        except Exception as e:
-            failed.append((name, str(e)))
+        else:
+            failed.append((name, result.get("error")))
 
-    _save_depot(depot)
     print(f"seeded: {ok}")
     if failed:
         print(f"FAILED: {failed}")

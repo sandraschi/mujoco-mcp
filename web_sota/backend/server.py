@@ -170,11 +170,10 @@ async def api_simulations_start(body: dict):
     model_name = body.get("model_name") or body.get("modelName") or ""
     headless = body.get("headless", True)
     render = body.get("render", False)
+    speed = float(body.get("speed", 1.0))
     if not model_name:
         return {"success": False, "error": "model_name required"}
-    if asyncio.iscoroutinefunction(start_sim):
-        return await start_sim(model_name=model_name, headless=headless, render=render)
-    return await asyncio.to_thread(start_sim, model_name, headless, render)
+    return await asyncio.to_thread(start_sim, model_name, headless, render, speed)
 
 
 @app.post("/api/simulations/stop")
@@ -200,6 +199,20 @@ async def api_simulation_state(job_id: str):
     if asyncio.iscoroutinefunction(get_state):
         return await get_state(job_id=job_id)
     return await asyncio.to_thread(get_state, job_id)
+
+
+@app.get("/api/simulations/{job_id}/meshes")
+async def api_simulation_meshes(job_id: str):
+    """Mesh vertices and faces of a job's model, for the 3D viewer."""
+    import re
+
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+
+    path = _JOBS_DIR / job_id / "meshes.json"
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", job_id) or ".." in job_id or not path.is_file():
+        raise HTTPException(status_code=404, detail=f"No meshes for job '{job_id}'")
+    return FileResponse(path, media_type="application/json")
 
 
 # Settings — session-scoped (backed by on-disk if needed later)

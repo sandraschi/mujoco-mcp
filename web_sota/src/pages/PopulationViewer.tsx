@@ -6,6 +6,7 @@ export default function PopulationViewer() {
   const [count, setCount] = useState(5);
   const [sweepParam, setSweepParam] = useState("gravity");
   const [sweepValues, setSweepValues] = useState("-9.81, -5.0, -1.0, -0.1");
+  const [duration, setDuration] = useState(10);
   const [results, setResults] = useState<any | null>(null);
   const [loading, setLoading] = useState(false);
   const [launched, setLaunched] = useState<any[] | null>(null);
@@ -41,29 +42,37 @@ export default function PopulationViewer() {
       .split(",")
       .map((s) => parseFloat(s.trim()))
       .filter((v) => !Number.isNaN(v));
-    const sweeps = values.map((v) => ({ param: sweepParam, values: [v] }));
+    const sweeps = [{ param: sweepParam, values }];
     try {
       const r = await fetch("/api/mcp/run_population", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model_name: selectedModel, param_sweeps: sweeps, count }),
+        body: JSON.stringify({ model_name: selectedModel, param_sweeps: sweeps, count, duration }),
       });
       const data = await r.json();
       if (data.error) throw new Error(data.error);
       setLaunched(data.jobs || []);
-      if (data.jobs) {
-        setTimeout(async () => {
+      if (data.jobs?.length) {
+        // Each job runs `duration` sim seconds flat out and then completes; poll until all have.
+        const ids = data.jobs.map((j: any) => j.job_id);
+        let tries = 0;
+        const poll = async () => {
           try {
-            const ids = data.jobs.map((j: any) => j.job_id);
             const rr = await fetch("/api/mcp/population_results", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ job_ids: ids }),
             });
-            setResults(await rr.json());
+            const res = await rr.json();
+            setResults(res);
+            if (res.completed + res.failed < res.total && ++tries < 300) {
+              setTimeout(poll, 1000);
+              return;
+            }
           } catch {}
           setLoading(false);
-        }, 3000);
+        };
+        setTimeout(poll, 500);
       } else setLoading(false);
     } catch (e) {
       setError(String(e));
@@ -85,7 +94,7 @@ export default function PopulationViewer() {
       )}
 
       <div className="bg-slate-800 rounded-xl p-5 border border-slate-700 space-y-4 mb-6" data-testid="population-form">
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-3 gap-4">
           <div>
             <label className="block text-sm text-slate-300 mb-1">Model</label>
             {loadingModels ? (
@@ -108,7 +117,7 @@ export default function PopulationViewer() {
             )}
           </div>
           <div>
-            <label className="block text-sm text-slate-300 mb-1">Count</label>
+            <label className="block text-sm text-slate-300 mb-1">Max variants</label>
             <input
               type="number"
               min={1}
@@ -119,16 +128,34 @@ export default function PopulationViewer() {
               data-testid="population-count"
             />
           </div>
+          <div>
+            <label className="block text-sm text-slate-300 mb-1">Duration (sim s)</label>
+            <input
+              type="number"
+              min={0.1}
+              step={0.5}
+              value={duration}
+              onChange={(e) => setDuration(Number(e.target.value))}
+              className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100"
+              data-testid="population-duration"
+            />
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block text-sm text-slate-300 mb-1">Sweep Parameter</label>
-            <input
+            <select
               value={sweepParam}
               onChange={(e) => setSweepParam(e.target.value)}
               className="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm font-mono text-slate-100"
               data-testid="population-param"
-            />
+            >
+              {["gravity", "timestep", "damping", "friction", "density", "viscosity"].map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
           </div>
           <div>
             <label className="block text-sm text-slate-300 mb-1">Values (comma-separated)</label>
@@ -146,7 +173,7 @@ export default function PopulationViewer() {
           className="bg-cyan-700 hover:bg-cyan-600 disabled:bg-slate-700 disabled:text-slate-500 text-white px-5 py-2 rounded-lg text-sm font-medium"
           data-testid="population-run"
         >
-          {loading ? "Running..." : `Launch ${count} Sims`}
+          {loading ? "Running..." : "Launch variants"}
         </button>
       </div>
 

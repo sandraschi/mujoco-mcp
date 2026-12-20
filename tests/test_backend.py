@@ -61,3 +61,83 @@ class TestSettings:
             200,
             404,
         )  # settings endpoint may not exist in basic setup
+
+
+class TestSimulationAssets:
+    """The 3D viewer needs mesh vertices; they are too large for the websocket's first message."""
+
+    def test_meshes_of_a_job_are_served(self, tmp_path, monkeypatch):
+        import web_sota.backend.server as backend
+
+        monkeypatch.setattr(backend, "_JOBS_DIR", tmp_path)
+        (tmp_path / "abc123").mkdir()
+        (tmp_path / "abc123" / "meshes.json").write_text('{"0": {"vert": [0, 0, 0], "face": []}}')
+
+        resp = client.get("/api/simulations/abc123/meshes")
+
+        assert resp.status_code == 200
+        assert resp.json() == {"0": {"vert": [0, 0, 0], "face": []}}
+
+    def test_job_without_meshes_is_404(self, tmp_path, monkeypatch):
+        import web_sota.backend.server as backend
+
+        monkeypatch.setattr(backend, "_JOBS_DIR", tmp_path)
+
+        assert client.get("/api/simulations/nope/meshes").status_code == 404
+
+    def test_job_id_cannot_leave_the_jobs_folder(self, tmp_path, monkeypatch):
+        import web_sota.backend.server as backend
+
+        monkeypatch.setattr(backend, "_JOBS_DIR", tmp_path / "jobs")
+        (tmp_path / "jobs").mkdir()
+        (tmp_path / "meshes.json").write_text("{}")
+
+        assert client.get("/api/simulations/..%2F/meshes").status_code == 404
+        assert client.get("/api/simulations/../meshes").status_code in (404, 405)
+
+
+class TestSimStream:
+    """The viewer socket must push state as it changes.
+
+    Before 2026-12-20 each loop first waited up to 5 s for a client message, so a "live" view
+    refreshed once every five seconds.
+    """
+
+    def _job(self, tmp_path, monkeypatch):
+        import web_sota.backend.routes.sim_ws as sim_ws
+
+        monkeypatch.setattr(sim_ws, "_JOBS_DIR", tmp_path)
+        job = tmp_path / "abc123"
+        job.mkdir()
+        (job / "metadata.json").write_text('{"body_names": ["world"]}')
+        (job / "state.json").write_text('{"time": 0.0, "step": 0}')
+        return job
+
+    def test_state_arrives_promptly_and_keeps_arriving(self, tmp_path, monkeypatch):
+        import os
+        import time
+
+        job = self._job(tmp_path, monkeypatch)
+        with client.websocket_connect("/ws/sim/abc123") as ws:
+            assert ws.receive_json()["type"] == "meta"
+            started = time.monotonic()
+            assert ws.receive_json()["data"]["step"] == 0
+            (job / "state.json").write_text('{"time": 0.1, "step": 50}')
+            os.utime(job / "state.json", (time.time() + 1, time.time() + 1))
+            assert ws.receive_json()["data"]["step"] == 50
+            assert time.monotonic() - started < 1.0
+
+    def test_ping_is_answered_while_streaming(self, tmp_path, monkeypatch):
+        self._job(tmp_path, monkeypatch)
+        with client.websocket_connect("/ws/sim/abc123") as ws:
+            ws.receive_json()
+            ws.send_text("ping")
+            kinds = [ws.receive_json()["type"] for _ in range(2)]
+            assert "pong" in kinds
+
+    def test_stream_ends_with_done_when_the_job_completes(self, tmp_path, monkeypatch):
+        job = self._job(tmp_path, monkeypatch)
+        (job / "completed.txt").write_text("completed at step 0")
+        with client.websocket_connect("/ws/sim/abc123") as ws:
+            kinds = [ws.receive_json()["type"] for _ in range(3)]
+            assert kinds == ["meta", "state", "done"]

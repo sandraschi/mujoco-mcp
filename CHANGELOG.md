@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### MuJoCo 4.x and defect pass (2026-12-20)
+- **MuJoCo `>=4.2,<5`** (was `>=3.2`, locked 3.9.0). Suite and live runs verified on 4.2.0.
+- **Depot holds whole models**: `load_model`, the REST model routes, `discover_model` and
+  `scripts/seed_depot.py` fetch the top-level file with its `<include>` files, meshes, textures
+  and height fields into `models/<name>/`, compile it, and register it only if it compiles.
+  Menagerie robots (Unitree H1, Go2) now load; before, only `scene.xml` was copied and the model
+  crashed at `start_sim`. Depot names are validated (no path separators). Existing flat
+  `models/<name>.xml` entries keep working.
+- **`run_population` applies its sweeps**: `sweep.json` was written and never read, so every
+  variant ran identical physics and no job ever finished. Each job now applies its variant
+  (gravity, timestep, damping, friction, wind, density, viscosity), runs `duration` sim seconds
+  and completes. An unknown parameter is refused. A crashed job is reported as crashed.
+- **Real-time pacing**: the runner paces sim time against the wall clock (`speed`, default 1.0;
+  0 = flat out). It used to sleep half a timestep per step, about 1.7x real time at 2 ms.
+- **3D viewer**: MuJoCo's Z-up frame and (w, x, y, z) quaternions are converted (models lay on
+  their side); real geoms and meshes are drawn instead of one sphere per body; the camera frames
+  the model. The viewer socket pushes state at up to 30 Hz (it waited up to 5 s per update).
+  New `GET /api/simulations/{job}/meshes`.
+- **`train_policy` runs in the background** and returns a job id; new `training_status` tool.
+  Rewards `upright`, `forward`, `still` replace `qpos[0] - |qvel[0]|`; actions are scaled to
+  each actuator's ctrlrange; episodes are truncated, not terminated, at the step limit.
+- **Rendering**: a missing GL context no longer kills a `render=True` job; frames are capped at
+  the newest 200.
+- **`state.json` is written atomically** (temp file + rename).
+- Webapp: Population page polls until the jobs finish and offers the supported parameters; RL
+  page polls training progress and has a reward selector. `bun test tests` added.
+- Docs: tool count 21, depot layout, state fields (no contacts), URDF scope corrected.
+
 ### Hardening (assfix 2026-10-05, score 51 → 96)
 - Launcher: reverted `fleet-start.config.ps1` regression (`UvicornTarget` back to
   `web_sota.backend.server:app`, `FrontendPort` back to 11047); fixed `mcpb-pack`

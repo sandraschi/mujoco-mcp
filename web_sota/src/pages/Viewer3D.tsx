@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { type SimMeta, SimRenderer, type SimState } from "../lib/sim-renderer";
+import { type MeshData, type SimMeta, SimRenderer, type SimState } from "../lib/sim-renderer";
 
 export default function Viewer3D() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -58,14 +58,26 @@ export default function Viewer3D() {
         const msg = JSON.parse(event.data);
         if (msg.type === "meta") {
           const meta = msg.data as SimMeta;
-          if (meta.body_names) renderer.buildScene(meta);
+          if (meta.body_names) {
+            renderer.buildScene(meta);
+            if (meta.has_meshes) {
+              // Mesh vertices are too large for the socket's first message; fetch them once.
+              fetch(`/api/simulations/${selectedJob}/meshes`)
+                .then((r) => (r.ok ? r.json() : {}))
+                .then((meshes: MeshData) => {
+                  if (rendererRef.current === renderer) renderer.buildScene(meta, meshes);
+                })
+                .catch(() => {});
+            }
+          }
           setConnected(true);
-          setStatus(`Model: ${meta.body_names?.[0] || "unknown"} — ${meta.body_names?.length || 0} bodies`);
+          const drawn = meta.geoms ? `${meta.geoms.length} geoms` : "no geometry (older job)";
+          setStatus(`${meta.body_names?.length || 0} bodies, ${drawn}`);
         } else if (msg.type === "state") {
           const state = msg.data as SimState;
           if (state.body_positions) renderer.updateState(state);
-          setSimTime(state.time);
-          setSimStep(state.step);
+          setSimTime(state.time ?? 0);
+          setSimStep(state.step ?? 0);
         } else if (msg.type === "done") {
           setStatus(msg.error ? `Crashed: ${msg.error}` : "Simulation completed");
           setConnected(false);

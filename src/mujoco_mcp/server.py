@@ -5,7 +5,6 @@ import logging
 import math
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -17,6 +16,7 @@ from typing import Any
 import httpx
 from fastmcp import Context, FastMCP
 
+from .model_fetch import ModelFetchError, fetch_model
 from .responses import error_response, ok_response
 from .state_machine import (
     SimJob,
@@ -129,36 +129,53 @@ def sim_status() -> dict:
 def load_model(uri: str, name: str) -> dict:
     """Load an MJCF/XML model into the simulation depot.
 
+    The file is fetched together with everything it references (``<include>`` files, meshes,
+    textures, height fields), stored under ``models/<name>/`` and compiled. A model that does
+    not compile is not registered. ``name`` may contain letters, digits, ``_``, ``-`` and ``.``.
+
     ## Return Format
-    {"success": bool, "name": str, "path": str, "joint_count": int, "body_count": int, "actuator_count": int}
+    {"success": bool, "name": str, "path": str, "files": int, "validated": bool, "joint_count": int, "body_count": int, "actuator_count": int}
 
     ## Examples
-    load_model(uri="https://raw.githubusercontent.com/google-deepmind/mujoco/main/model/unitree_h1/scene.xml", name="h1")
+    load_model(uri="https://raw.githubusercontent.com/google-deepmind/mujoco_menagerie/main/unitree_h1/scene.xml", name="h1")
     load_model(uri="models/pendulum.xml", name="pendulum")
     """
+    return _register_model(uri, name)
+
+
+def _register_model(uri: str, name: str) -> dict:
+    """Fetch a model with its includes and assets, compile it, and add it to the depot."""
+    try:
+        fetched = fetch_model(uri, name, MODEL_DIR)
+    except ModelFetchError as e:
+        return {"success": False, "error": str(e)}
     depot = _load_depot()
-    dest = MODEL_DIR / f"{name}.xml"
-
-    if uri.startswith(("http://", "https://", "ftp://")):
-        resp = httpx.get(uri, follow_redirects=True, timeout=60)
-        resp.raise_for_status()
-        dest.write_bytes(resp.content)
-    else:
-        src = Path(uri)
-        if not src.exists():
-            return {"success": False, "error": f"File not found: {uri}"}
-        shutil.copy2(src, dest)
-
-    meta = _parse_mjcf(str(dest))
-    depot[name] = {"uri": uri, "path": str(dest.resolve()), "metadata": meta}
+    depot[name] = {
+        "uri": uri,
+        "path": fetched["path"],
+        "metadata": fetched["metadata"],
+        "validated": fetched["validated"],
+    }
     _save_depot(depot)
-
-    return {"success": True, "name": name, "path": str(dest), **meta}
+    return {
+        "success": True,
+        "name": name,
+        "path": fetched["path"],
+        "files": len(fetched["files"]),
+        "validated": fetched["validated"],
+        **fetched["metadata"],
+    }
 
 
 @mcp.tool(annotations=_MUTATING)
-def start_sim(model_name: str, headless: bool = True, render: bool = False) -> dict:
+def start_sim(
+    model_name: str, headless: bool = True, render: bool = False, speed: float = 1.0
+) -> dict:
     """Start a simulation in a background process.
+
+    The sim is paced against the wall clock: ``speed`` is sim seconds per real second
+    (1.0 = real time, 0 = as fast as possible). With ``render=True`` the newest 200 offscreen
+    frames are kept.
 
     ## Return Format
     {"success": bool, "message": str, "job_id": str, "model_name": str, "headless": bool, "render": bool, "state": str}
@@ -191,6 +208,7 @@ def start_sim(model_name: str, headless: bool = True, render: bool = False) -> d
         "--jobs-dir",
         str(JOBS_DIR),
     ]
+    cmd += ["--speed", str(speed)]
     if headless:
         cmd.append("--headless")
     if render:
@@ -779,28 +797,16 @@ Example: ["https://raw.githubusercontent.com/unitreerobotics/unitree_mujoco/main
 
     loaded = []
     for url in urls[:4]:
-        try:
-            resp = await asyncio.to_thread(httpx.get, url, follow_redirects=True, timeout=30)
-            if resp.status_code == 200 and (
-                b"<mujoco" in resp.content[:500] or b"<mujoco " in resp.content[:500]
-            ):
-                name = url.split("/")[-1].replace(".xml", "")
-                dest = MODEL_DIR / f"{name}.xml"
-                dest.write_bytes(resp.content)
-                meta = _parse_mjcf(str(dest))
-                depot = _load_depot()
-                depot[name] = {
-                    "uri": url,
-                    "path": str(dest.resolve()),
-                    "metadata": meta,
-                }
-                _save_depot(depot)
-                loaded.append({"url": url, "name": name, "path": str(dest), **meta})
-        except Exception:  # noqa: BLE001 - per-URL download, continue on failure
-            import logging as _lg
-
-            _lg.getLogger(__name__).warning("Failed to download model from %s", url)
-            continue
+        stem = str(url).rstrip("/").split("/")[-1].rsplit(".", 1)[0]
+        name = re.sub(r"[^A-Za-z0-9_.-]", "_", stem).strip("._-") or "model"
+        if name == "scene":  # Menagerie layout: <robot>/scene.xml
+            parent = str(url).rstrip("/").split("/")[-2]
+            name = re.sub(r"[^A-Za-z0-9_.-]", "_", parent).strip("._-") or name
+        result = await asyncio.to_thread(_register_model, str(url), name)
+        if result.get("success"):
+            loaded.append({"url": url, **{k: v for k, v in result.items() if k != "success"}})
+        else:
+            logger.warning("Model from %s rejected: %s", url, result.get("error"))
 
     return {
         "success": len(loaded) > 0,
@@ -1018,18 +1024,46 @@ def list_trajectories(job_id: str) -> dict:
 # ---------------------------------------------------------------------------
 
 
-@mcp.tool(annotations=_MUTATING)
-def run_population(model_name: str, param_sweeps: list, count: int = 5) -> dict:
-    """Launch N parallel sims with parameter sweeps.
+# Parameters _sim_runner.apply_sweep understands (kept in step by tests/test_population.py).
+SWEEP_PARAMS = ("gravity", "timestep", "damping", "friction", "wind", "density", "viscosity")
 
-    Each sim runs with different physics parameters (gravity, friction,
-    joint damping). Results are collected and aggregated.
+
+def _expand_sweeps(param_sweeps: list) -> list[dict]:
+    """Turn ``[{"param", "values"}]`` into one ``{param: value}`` dict per variant.
+
+    Values of the same parameter are pooled (the webapp sends one entry per value);
+    different parameters are crossed.
+    """
+    pooled: dict[str, list] = {}
+    for sweep in param_sweeps or []:
+        values = sweep.get("values", [])
+        pooled.setdefault(sweep.get("param", ""), []).extend(
+            values if isinstance(values, list) else [values]
+        )
+    variants: list[dict] = [{}]
+    for param, values in pooled.items():
+        variants = [{**v, param: value} for v in variants for value in values]
+    return variants
+
+
+@mcp.tool(annotations=_MUTATING)
+def run_population(
+    model_name: str, param_sweeps: list, count: int = 5, duration: float = 10.0
+) -> dict:
+    """Launch parallel sims of one model, each with different physics parameters.
+
+    Every value of a parameter is one variant; several parameters are crossed. Each job applies
+    its variant to the compiled model, runs ``duration`` seconds of sim time as fast as it can,
+    then completes. ``count`` caps how many variants are launched (and never exceeds the CPU
+    count). Parameters: gravity (z, or [x, y, z]), timestep, damping (all dofs), friction
+    (sliding, all geoms), wind ([x, y, z]), density, viscosity.
 
     ## Return Format
-    {"success": bool, "jobs": list, "count": int, "param_sweeps": list}
+    {"success": bool, "jobs": [{"job_id", "model_name", "params", "pid"}], "count": int, "variants_total": int, "duration": float, "param_sweeps": list}
 
     ## Examples
-    run_population(model_name="pendulum", param_sweeps=[{"param": "gravity", "values": [-9.81, -5.0, -1.0]}], count=3)
+    run_population(model_name="pendulum", param_sweeps=[{"param": "gravity", "values": [-9.81, -5.0, -1.0]}])
+    run_population(model_name="ant", param_sweeps=[{"param": "friction", "values": [0.2, 1.0]}, {"param": "damping", "values": [0.1, 1.0]}], count=4, duration=5)
     """
     import multiprocessing
 
@@ -1037,14 +1071,22 @@ def run_population(model_name: str, param_sweeps: list, count: int = 5) -> dict:
     depot = _load_depot()
     if model_name not in depot:
         return {"success": False, "error": f"Model '{model_name}' not found"}
+    variants = _expand_sweeps(param_sweeps)
+    unknown = sorted({p for v in variants for p in v if p not in SWEEP_PARAMS})
+    if unknown:
+        return {
+            "success": False,
+            "error": f"Unknown sweep parameter(s) {unknown}. Supported: {list(SWEEP_PARAMS)}",
+        }
+    if duration <= 0:
+        return {"success": False, "error": "duration must be positive (sim seconds)"}
     model_path = depot[model_name]["path"]
     launched = []
-    max_workers = min(count, multiprocessing.cpu_count())
-    for i in range(count):
+    limit = max(1, min(count, multiprocessing.cpu_count()))
+    for i, sweep in enumerate(variants[:limit]):
         job_id = f"pop_{model_name}_{i}_{uuid.uuid4().hex[:4]}"
         job_dir = JOBS_DIR / job_id
         job_dir.mkdir(parents=True, exist_ok=True)
-        sweep = param_sweeps[i] if i < len(param_sweeps) else {}
         (job_dir / "sweep.json").write_text(json.dumps(sweep))
         log_fh = open(job_dir / "runner.log", "w", encoding="utf-8")  # noqa: SIM115
         cmd = [
@@ -1056,6 +1098,10 @@ def run_population(model_name: str, param_sweeps: list, count: int = 5) -> dict:
             job_id,
             "--jobs-dir",
             str(JOBS_DIR),
+            "--duration",
+            str(duration),
+            "--speed",
+            "0",
         ]
         proc = subprocess.Popen(cmd, stdout=log_fh, stderr=subprocess.STDOUT)
         launched.append(
@@ -1066,12 +1112,12 @@ def run_population(model_name: str, param_sweeps: list, count: int = 5) -> dict:
                 "pid": proc.pid,
             }
         )
-        if len(launched) >= max_workers:
-            break
     return {
         "success": True,
         "jobs": launched,
         "count": len(launched),
+        "variants_total": len(variants),
+        "duration": duration,
         "param_sweeps": param_sweeps,
     }
 
@@ -1108,7 +1154,8 @@ def population_results(job_ids: list) -> dict:
         results.append(
             {
                 "job_id": jid,
-                "status": "completed" if completed else ("crashed" if error else "running"),
+                # The runner writes completed.txt in a finally block, so check the error first.
+                "status": "crashed" if error else ("completed" if completed else "running"),
                 "final_state": state,
                 "params": sweep,
             }
@@ -1127,33 +1174,119 @@ def population_results(job_ids: list) -> dict:
 # ---------------------------------------------------------------------------
 
 
-@mcp.tool(annotations=_MUTATING)
-def train_policy(model_name: str, algorithm: str = "PPO", total_timesteps: int = 50000) -> dict:
-    """Train an RL policy on a loaded model using stable-baselines3.
+_RL_REWARDS = ("upright", "forward", "still")
+_RL_ALGORITHMS = ("PPO", "SAC")
 
-    Requires `uv sync --extra rl` (stable-baselines3, sb3-contrib, tensorboard).
-    Creates a temporary Gymnasium environment wrapping MuJoCo and runs PPO or SAC.
+
+def _rl_extras_missing() -> str | None:
+    """Name the first missing RL dependency, or None when training can run."""
+    import importlib.util
+
+    for module in ("gymnasium", "stable_baselines3"):
+        if importlib.util.find_spec(module) is None:
+            return module
+    return None
+
+
+@mcp.tool(annotations=_MUTATING)
+def train_policy(
+    model_name: str,
+    algorithm: str = "PPO",
+    total_timesteps: int = 50000,
+    reward: str = "upright",
+) -> dict:
+    """Start RL training (stable-baselines3) on a depot model as a background job.
+
+    Returns at once with a ``job_id``; poll ``training_status(job_id)`` for progress and the
+    saved policy. Requires `uv sync --group rl`.
+
+    Observations are qpos + qvel; actions in [-1, 1] are scaled to each actuator's ctrlrange.
+    Rewards are generic baselines, not tuned task rewards:
+    - "upright": height of the model's centre of mass (stand up, swing up, balance)
+    - "forward": speed of the centre of mass along +x (locomotion)
+    - "still":   negative squared joint speed (hold position)
+    Each pays a small control-effort cost.
 
     ## Return Format
-    {"success": bool, "algorithm": str, "total_timesteps": int, "model_saved": str|None, "error": str|None}
+    {"success": bool, "job_id": str, "state": "running", "algorithm": str, "reward": str, "total_timesteps": int, "error": str|None}
 
     ## Examples
-    train_policy(model_name="pendulum")
-    train_policy(model_name="humanoid", algorithm="SAC", total_timesteps=100000)
+    train_policy(model_name="cartpole")
+    train_policy(model_name="ant", algorithm="SAC", total_timesteps=200000, reward="forward")
     """
     depot = _load_depot()
     if model_name not in depot:
         return {"success": False, "error": f"Model '{model_name}' not found in depot"}
-    model_path = depot[model_name]["path"]
-    job_dir = str(JOBS_DIR / f"rl_{model_name}_{uuid.uuid4().hex[:6]}")
-    from .rl_trainer import train_rl_policy as _train
+    algo = algorithm.upper()
+    if algo not in _RL_ALGORITHMS:
+        return {
+            "success": False,
+            "error": f"Unknown algorithm '{algorithm}'. Supported: {list(_RL_ALGORITHMS)}",
+        }
+    if reward not in _RL_REWARDS:
+        return {
+            "success": False,
+            "error": f"Unknown reward '{reward}'. Supported: {list(_RL_REWARDS)}",
+        }
+    missing = _rl_extras_missing()
+    if missing:
+        return {
+            "success": False,
+            "error": f"RL extras not installed ({missing} missing). Run: uv sync --group rl",
+        }
 
-    return _train(
-        model_path=model_path,
-        job_dir=job_dir,
-        total_timesteps=total_timesteps,
-        algorithm=algorithm,
-    )
+    job_id = f"rl_{model_name}_{uuid.uuid4().hex[:6]}"
+    job_dir = JOBS_DIR / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+    status = {
+        "state": "running",
+        "model_name": model_name,
+        "algorithm": algo,
+        "reward": reward,
+        "total_timesteps": total_timesteps,
+        "timesteps_done": 0,
+        "started_at": time.time(),
+    }
+    (job_dir / "rl_status.json").write_text(json.dumps(status, indent=2), encoding="utf-8")
+    cmd = [
+        sys.executable,
+        str(Path(__file__).parent / "rl_trainer.py"),
+        "--model-path",
+        depot[model_name]["path"],
+        "--job-dir",
+        str(job_dir),
+        "--timesteps",
+        str(total_timesteps),
+        "--algorithm",
+        algo,
+        "--reward",
+        reward,
+    ]
+    log_fh = open(job_dir / "trainer.log", "w", encoding="utf-8")  # noqa: SIM115 - owned by child
+    subprocess.Popen(cmd, stdout=log_fh, stderr=subprocess.STDOUT)
+    return {"success": True, "job_id": job_id, **status}
+
+
+@mcp.tool(annotations=_READ_ONLY)
+def training_status(job_id: str) -> dict:
+    """Progress and result of a train_policy job.
+
+    ## Return Format
+    {"success": bool, "job_id": str, "state": "running"|"completed"|"failed", "timesteps_done": int, "total_timesteps": int, "mean_episode_reward": float|None, "model_saved": str|None, "error": str|None}
+
+    ## Examples
+    training_status(job_id="rl_cartpole_a1b2c3")
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", job_id or ""):
+        return {"success": False, "error": f"Invalid job id '{job_id}'"}
+    status_path = JOBS_DIR / job_id / "rl_status.json"
+    if not status_path.exists():
+        return {"success": False, "error": f"No training job '{job_id}'"}
+    try:
+        status = json.loads(status_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as e:
+        return {"success": False, "error": f"Status not readable: {e}"}
+    return {"success": True, "job_id": job_id, **status}
 
 
 # ---------------------------------------------------------------------------

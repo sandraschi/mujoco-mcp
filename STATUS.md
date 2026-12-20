@@ -1,7 +1,7 @@
 # mujoco-mcp — Status
 
 **Version:** 0.3.0
-**Updated:** 2026-10-05
+**Updated:** 2026-12-20
 
 ## Build Gates
 
@@ -10,7 +10,8 @@
 | `ruff check src/ web_sota/backend/` | ✅ 0 errors |
 | `ruff format --check` | ✅ clean |
 | `tsc --noEmit` | ✅ 0 errors |
-| `uv run pytest tests/ -q` | ✅ 22/22 pass (32% cov, gate 30%) |
+| `uv run pytest tests/ -q` | ✅ 108 pass on MuJoCo 4.2.0 (Linux, 2026-12-20; not yet re-run on Windows) |
+| `bun test tests` (web_sota) | ✅ 8 pass (viewer frame conversion and geometry) |
 | `bun run build` (Vite) | ✅ built, CSS 24.3 kB (Tailwind active) |
 | `bunx @biomejs/biome check src/` | ✅ clean |
 
@@ -19,7 +20,7 @@
 | Standard | Status | Notes |
 |----------|--------|-------|
 | Port registration (11046/11047) | ✅ | In WEBAPP_PORTS.md |
-| Tool annotations (READ_ONLY/MUTATING) | ✅ | All 20 tools |
+| Tool annotations (READ_ONLY/MUTATING) | ✅ | All 21 tools |
 | Docstrings (Return Format + Examples) | ✅ | All tools |
 | `glama.json` | ✅ | Root |
 | `llms.txt` + `llms-full.txt` | ✅ | Root |
@@ -61,4 +62,8 @@
 
 | Issue | Severity | Notes |
 |-------|----------|-------|
-| No active development CI | Low | CI runs on push/PR + tags. No nightly or scheduled runs |
+| `stop_sim` after a backend restart | Medium | Jobs are tracked in memory; a restarted server cannot stop runners it did not start (drop `stop.signal` in the job folder) |
+| Deep links (`/viewer`) 404 | Low | The backend serves the built webapp without an SPA fallback |
+| URDF with relative meshes | Low | Only self-contained URDFs (or ones with an absolute meshdir) load; mesh references in URDF are not followed |
+| RL rewards are generic | Low | `upright` / `forward` / `still` are baselines, not tuned per-robot task rewards |
+| Viewer draws no hfield/flex geoms and no textures | Low | Primitives and meshes only, flat colours |
