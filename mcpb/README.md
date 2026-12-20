@@ -48,7 +48,7 @@ Open theDashboard at `http://127.0.0.1:11047` → **MuJoCo** (engine deep dive) 
 | Layer | Tech | Why |
 |-------|------|-----|
 | **Physics** | MuJoCo `>=4.2,<5` (C, autodiff) | Soft contact, elliptic cone, built-in derivatives — 10–50× realtime on one CPU |
-| **MCP** | FastMCP `>=4.2,<5` (Python) | `@mcp.tool(annotations=)` + `@mcp.resource` + `@mcp.prompt` + `ctx.sample` + Prefab cards |
+| **MCP** | FastMCP `>=4.2,<5` (Python) | `@mcp.tool(annotations=)` + `@mcp.resource` + `@mcp.prompt` + client sampling where still offered, else Ollama + Prefab cards |
 | **Backend** | FastAPI + Uvicorn on `web_sota.backend.server:app` | REST `/api/*` + MCP streamable HTTP `/mcp` + WebSocket `/ws/sim/{job}` + CORS for Tauri/Tailscale |
 | **IPC** | `_sim_runner.py` subprocess + JSON files (`state.json`, `control.json`, `metadata.json`) | Crash isolation — a bad MJCF cannot kill the MCP server |
 | **Webapp** | React 19 + Vite 6 + Tailwind 4 + Zustand 5 + Three.js 0.185 + OrbitControls | Dark Slate-950, Lucide not emoji, `store/llm.ts` LLM global, `lib/use-zoom` Tauri zoom |

@@ -9,11 +9,13 @@ import subprocess
 import sys
 import time
 import uuid
+import warnings
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
 import httpx
+import mcp.types as mcp_types
 from fastmcp import Context, FastMCP
 
 from .model_fetch import ModelFetchError, fetch_model
@@ -506,6 +508,53 @@ def _extract_json(text: str) -> dict | None:
     return None
 
 
+class LlmUnavailable(RuntimeError):
+    """Neither the client nor the local Ollama model answered."""
+
+
+def _ollama_generate(prompt: str) -> str:
+    resp = httpx.post(
+        "http://127.0.0.1:11434/api/generate",
+        json={"model": _OLLAMA_MODEL, "prompt": prompt, "stream": False},
+        timeout=120,
+    )
+    resp.raise_for_status()
+    return resp.json().get("response", "")
+
+
+async def _client_sample(ctx: Any, prompt: str) -> str:
+    """Ask the client's model. Sampling is deprecated in MCP (SEP-2577) and FastMCP 4 has no
+    ``ctx.sample``; clients that still offer it are asked through the session."""
+    session = ctx.session
+    wanted = mcp_types.ClientCapabilities(sampling=mcp_types.SamplingCapability())
+    if not session.check_client_capability(wanted):
+        raise LlmUnavailable("the client does not offer sampling")
+    message = mcp_types.SamplingMessage(
+        role="user", content=mcp_types.TextContent(type="text", text=prompt)
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = await session.create_message([message], max_tokens=2000)
+    text = getattr(result.content, "text", None)
+    if not text:
+        raise LlmUnavailable("the client returned no text")
+    return text
+
+
+async def _ask_llm(ctx: Any, prompt: str) -> tuple[str, bool]:
+    """(answer, came from the client's model). Local Ollama answers when the client cannot."""
+    client_error = "no client session"
+    if ctx is not None:
+        try:
+            return await _client_sample(ctx, prompt), True
+        except Exception as e:  # noqa: BLE001 - any client failure means: use the local model
+            client_error = str(e)
+    try:
+        return await asyncio.to_thread(_ollama_generate, prompt), False
+    except Exception as e:  # noqa: BLE001 - reported to the caller as one failure
+        raise LlmUnavailable(f"client sampling: {client_error}; Ollama: {e}") from e
+
+
 def _extract_json_array(text: str) -> list:
     for m in re.finditer(r"\[.*?\]", text, re.DOTALL):
         try:
@@ -525,8 +574,8 @@ async def agentic_sim_workflow(goal: str, ctx: Context) -> dict:
     """Execute an autonomous multi-step simulation workflow using the host LLM.
 
     The LLM plans a sequence of tool calls (start_sim, get_state, apply_control,
-    etc.) to achieve the described goal. Falls back to Ollama when ctx.sample
-    is unavailable.
+    etc.) to achieve the described goal. Asks the client's model when the client offers
+    sampling, otherwise the local Ollama model.
 
     ## Return Format
     {"success": bool, "message": str, "plan_and_result": str, "sampling_used": bool}
@@ -559,34 +608,15 @@ Plan and execute the steps. Show your reasoning before each tool call.
 After completion, summarize what happened and any observations."""
 
     try:
-        result = await ctx.sample(prompt)
-        text = getattr(result, "text", None) or str(result)
-        return {
-            "success": True,
-            "message": "Workflow completed.",
-            "plan_and_result": text.strip(),
-            "sampling_used": True,
-        }
-    except Exception as e:  # noqa: BLE001 - sampling fallback
-        try:
-            resp = await asyncio.to_thread(
-                httpx.post,
-                "http://127.0.0.1:11434/api/generate",
-                json={"model": _OLLAMA_MODEL, "prompt": prompt, "stream": False},
-                timeout=120,
-            )
-            return {
-                "success": True,
-                "message": "Workflow completed (Ollama).",
-                "plan_and_result": resp.json().get("response", ""),
-                "sampling_used": False,
-                "model": "ollama",
-            }
-        except Exception as ollama_e:  # noqa: BLE001 - Ollama fallback
-            return {
-                "success": False,
-                "message": f"Both sampling and Ollama fallback failed: {e}; {ollama_e}",
-            }
+        text, sampled = await _ask_llm(ctx, prompt)
+    except LlmUnavailable as e:
+        return {"success": False, "message": f"LLM unavailable: {e}"}
+    return {
+        "success": True,
+        "message": "Workflow completed." if sampled else "Workflow completed (Ollama).",
+        "plan_and_result": text.strip(),
+        "sampling_used": sampled,
+    }
 
 
 @mcp.tool(annotations=_MUTATING)
@@ -622,22 +652,10 @@ Respond with ONLY a JSON object mapping actuator names to float values.
 If an actuator is not relevant, omit it (it keeps its current value).
 Example: {{"hip_joint": 0.5, "knee_joint": -0.3}}"""
 
-    sampling_used = False
     try:
-        result = await ctx.sample(nl_prompt)
-        text = getattr(result, "text", None) or str(result)
-        sampling_used = True
-    except Exception:  # noqa: BLE001 - sampling fallback
-        try:
-            resp = await asyncio.to_thread(
-                httpx.post,
-                "http://127.0.0.1:11434/api/generate",
-                json={"model": _OLLAMA_MODEL, "prompt": nl_prompt, "stream": False},
-                timeout=30,
-            )
-            text = resp.json().get("response", "")
-        except Exception as e:  # noqa: BLE001 - Ollama fallback
-            return {"success": False, "message": f"LLM unavailable: {e}"}
+        text, sampling_used = await _ask_llm(ctx, nl_prompt)
+    except LlmUnavailable as e:
+        return {"success": False, "message": f"LLM unavailable: {e}"}
 
     ctrl = _extract_json(text)
     if not ctrl:
@@ -695,34 +713,15 @@ Describe in plain English:
 4. Any anomalies or interesting observations?"""
 
     try:
-        result = await ctx.sample(analyze_prompt)
-        text = getattr(result, "text", None) or str(result)
-        return {
-            "success": True,
-            "message": "State analyzed.",
-            "analysis": text.strip(),
-            "sampling_used": True,
-        }
-    except Exception:  # noqa: BLE001 - sampling fallback
-        try:
-            resp = await asyncio.to_thread(
-                httpx.post,
-                "http://127.0.0.1:11434/api/generate",
-                json={
-                    "model": _OLLAMA_MODEL,
-                    "prompt": analyze_prompt,
-                    "stream": False,
-                },
-                timeout=30,
-            )
-            return {
-                "success": True,
-                "message": "State analyzed (Ollama).",
-                "analysis": resp.json().get("response", ""),
-                "sampling_used": False,
-            }
-        except Exception as e:  # noqa: BLE001 - Ollama fallback
-            return {"success": False, "message": f"LLM unavailable: {e}"}
+        text, sampled = await _ask_llm(ctx, analyze_prompt)
+    except LlmUnavailable as e:
+        return {"success": False, "message": f"LLM unavailable: {e}"}
+    return {
+        "success": True,
+        "message": "State analyzed." if sampled else "State analyzed (Ollama).",
+        "analysis": text.strip(),
+        "sampling_used": sampled,
+    }
 
 
 @mcp.tool(annotations=_READ_ONLY)
@@ -776,30 +775,15 @@ Provide:
 3. Specific suggestions to fix or improve"""
 
     try:
-        result = await ctx.sample(log_prompt)
-        text = getattr(result, "text", None) or str(result)
-        return {
-            "success": True,
-            "message": "Logs analyzed.",
-            "analysis": text.strip(),
-            "sampling_used": True,
-        }
-    except Exception:  # noqa: BLE001 - sampling fallback
-        try:
-            resp = await asyncio.to_thread(
-                httpx.post,
-                "http://127.0.0.1:11434/api/generate",
-                json={"model": _OLLAMA_MODEL, "prompt": log_prompt, "stream": False},
-                timeout=30,
-            )
-            return {
-                "success": True,
-                "message": "Logs analyzed (Ollama).",
-                "analysis": resp.json().get("response", ""),
-                "sampling_used": False,
-            }
-        except Exception as e:  # noqa: BLE001 - Ollama fallback
-            return {"success": False, "message": f"LLM unavailable: {e}"}
+        text, sampled = await _ask_llm(ctx, log_prompt)
+    except LlmUnavailable as e:
+        return {"success": False, "message": f"LLM unavailable: {e}"}
+    return {
+        "success": True,
+        "message": "Logs analyzed." if sampled else "Logs analyzed (Ollama).",
+        "analysis": text.strip(),
+        "sampling_used": sampled,
+    }
 
 
 @mcp.tool(annotations=_MUTATING)
@@ -825,19 +809,10 @@ Return ONLY a JSON array of URLs, nothing else.
 Example: ["https://raw.githubusercontent.com/unitreerobotics/unitree_mujoco/main/data/h1.xml"]"""
 
     try:
-        result = await ctx.sample(prompt)
-        urls = _extract_json_array(getattr(result, "text", None) or str(result))
-    except Exception:  # noqa: BLE001 - sampling fallback
-        try:
-            resp = await asyncio.to_thread(
-                httpx.post,
-                "http://127.0.0.1:11434/api/generate",
-                json={"model": _OLLAMA_MODEL, "prompt": prompt, "stream": False},
-                timeout=30,
-            )
-            urls = _extract_json_array(resp.json().get("response", ""))
-        except Exception:  # noqa: BLE001 - Ollama fallback
-            return {"success": False, "message": "LLM unavailable for model discovery."}
+        text, _ = await _ask_llm(ctx, prompt)
+    except LlmUnavailable:
+        return {"success": False, "message": "LLM unavailable for model discovery."}
+    urls = _extract_json_array(text)
 
     if not urls:
         return {

@@ -20,8 +20,11 @@
   control cost, fall detection), not tuned gaits. Other models fall back to `upright`.
 - **Tool annotations reach clients**: they were passed under keys the protocol does not know
   (`readonly`), so no tool ever carried a hint. Now `readOnlyHint` / `destructiveHint`.
-- **FastMCP `>=4.2,<5`** (was `>=3.4.4,<4`; MCP SDK 2.x). Separate commit; note the fleet rule
-  is still `<4`.
+- **FastMCP `>=4.2,<5`** (was `>=3.4.4,<4`; MCP SDK 2.x). FastMCP 4 removed `ctx.sample`
+  (MCP deprecated sampling, SEP-2577), so the five AI tools now go through one helper: a client
+  on an older protocol that offers sampling is asked through the session, every other client
+  gets the local Ollama model. Before this fix the bump made them fall to Ollama on a swallowed
+  `AttributeError`.
 - RobotCraft's 6 s Go2 trot was re-measured against the real-time runner on MuJoCo 4.2:
   1.21 to 1.23 m, upright (tuned at 1.16 m on 3.9). No retune.
 

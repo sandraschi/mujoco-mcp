@@ -47,7 +47,7 @@ State machine reference implementation (SimState/SimJob pattern). Three.js 3D vi
 - 3D viewer: MuJoCo is Z-up with (w, x, y, z) quaternions; all conversion lives in `web_sota/src/lib/mj-scene.ts` (tested by `bun test tests`). Geoms come from `metadata.json`, meshes, height fields and textures from the binary `GET /api/simulations/{job}/assets` (`viewer_assets.py` writes it, `mj-assets.ts` reads it; `tests/fixtures/viewer_assets.bin` is shared by both test suites)
 - WebSocket endpoint is /ws/sim/{job_id}
 - Offscreen rendering requires mujoco.Renderer (EGL/OSMesa on headless Linux)
-- AI tools fall back to Ollama when ctx.sample unavailable
+- AI tools go through `_ask_llm` in `server.py`: client sampling only for clients on a pre-2026-07-28 protocol that offer it (FastMCP 4 has no `ctx.sample`; MCP deprecated sampling in SEP-2577), otherwise local Ollama
 
 
 ## Fleet rules: line endings and branches

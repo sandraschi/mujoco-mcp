@@ -236,7 +236,7 @@ await export_frame(job_id="a1b2c3d4")
 
 ### agentic_sim_workflow
 
-**Description:** Uses the host LLM (via MCP sampling) to plan and execute a multi-step simulation workflow. Falls back to Ollama when sampling is unavailable.
+**Description:** Asks a language model to plan a multi-step simulation workflow and returns the plan as text (it does not call the tools itself). The model is the client's own when the client speaks a pre-2026-07-28 protocol and offers sampling; otherwise the local Ollama model. The same applies to the other AI tools.
 
 **Inputs:**
 | Parameter | Type | Required | Description |
