@@ -36,8 +36,10 @@ mcp = FastMCP("mujoco-mcp")
 
 VERSION = "0.3.0"
 
-_READ_ONLY = {"readonly": True}
-_MUTATING = {}
+# MCP tool annotations (wire names). "readonly" was never a field: no tool carried a hint.
+_READ_ONLY = {"readOnlyHint": True}
+_MUTATING = {"readOnlyHint": False, "destructiveHint": False}
+_DESTRUCTIVE = {"readOnlyHint": False, "destructiveHint": True}
 _OLLAMA_MODEL = os.environ.get("MUJOCO_MCP_OLLAMA_MODEL", "llama3.2:3b")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -1503,7 +1505,7 @@ async def show_jobs_card() -> dict:
     }
 
 
-@mcp.tool(annotations=_MUTATING)
+@mcp.tool(annotations=_DESTRUCTIVE)
 def shutdown_server(confirm: bool = False) -> dict:
     """Gracefully shut down the mujoco-mcp server process.
 
