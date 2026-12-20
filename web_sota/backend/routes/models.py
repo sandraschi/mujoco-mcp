@@ -1,6 +1,6 @@
 """Model depot routes — list, load, and seed from Menagerie."""
 
-import shutil
+import asyncio
 import sys
 from pathlib import Path
 
@@ -9,16 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
 import httpx
 from fastapi import APIRouter
 
-from mujoco_mcp.server import MODEL_DIR, _load_depot, _parse_mjcf, _save_depot
+from mujoco_mcp.server import _load_depot, _register_model
 
 router = APIRouter(tags=["Models"])
-
-
-async def _http_get_bytes(url: str, *, timeout: float = 60) -> bytes:
-    async with httpx.AsyncClient(follow_redirects=True, timeout=timeout) as client:
-        resp = await client.get(url)
-        resp.raise_for_status()
-        return resp.content
 
 
 MENAGERIE = {
@@ -44,42 +37,24 @@ async def load_model(body: dict):
     uri = body.get("uri", "")
     if not name or not uri:
         return {"success": False, "error": "Both name and uri are required"}
-    depot = _load_depot()
-    dest = MODEL_DIR / f"{name}.xml"
-    try:
-        if uri.startswith(("http://", "https://")):
-            dest.write_bytes(await _http_get_bytes(uri, timeout=60))
-        else:
-            src = Path(uri)
-            if not src.exists():
-                return {"success": False, "error": f"File not found: {uri}"}
-            shutil.copy2(src, dest)
-        meta = _parse_mjcf(str(dest))
-        depot[name] = {"uri": uri, "path": str(dest.resolve()), "metadata": meta}
-        _save_depot(depot)
-        return {"success": True, "name": name, "path": str(dest), **meta}
-    except (httpx.HTTPError, OSError) as e:
-        return {"success": False, "error": str(e)}
+    return await asyncio.to_thread(_register_model, uri, name)
 
 
 @router.post("/api/models/seed")
 async def seed_models():
+    """Fetch the starter models. Each is compiled; one that fails is reported, not registered."""
     depot = _load_depot()
     ok, failed = [], []
     for name, url in MENAGERIE.items():
         if name in depot:
             ok.append(name)
             continue
-        dest = MODEL_DIR / f"{name}.xml"
-        try:
-            dest.write_bytes(await _http_get_bytes(url, timeout=60))
-            meta = _parse_mjcf(str(dest))
-            depot[name] = {"uri": url, "path": str(dest.resolve()), "metadata": meta}
+        result = await asyncio.to_thread(_register_model, url, name)
+        if result.get("success"):
             ok.append(name)
-        except (httpx.HTTPError, OSError) as e:
-            failed.append({"name": name, "error": str(e)})
-    _save_depot(depot)
-    return {"success": True, "seeded": ok, "failed": failed, "count": len(ok)}
+        else:
+            failed.append({"name": name, "error": result.get("error", "unknown error")})
+    return {"success": not failed, "seeded": ok, "failed": failed, "count": len(ok)}
 
 
 _MENAGERIE_REPO = "google-deepmind/mujoco_menagerie"
@@ -114,18 +89,8 @@ async def list_menagerie(search: str = ""):
 
 @router.post("/api/menagerie/load")
 async def load_from_menagerie(body: dict):
-    """Download a model from the MuJoCo Menagerie by name."""
+    """Download a model from the MuJoCo Menagerie by name, with its includes and meshes."""
     name = body.get("name", "")
     if not name:
         return {"success": False, "error": "name is required"}
-    url = f"{_MENAGERIE_RAW}/{name}/scene.xml"
-    depot = _load_depot()
-    dest = MODEL_DIR / f"{name}.xml"
-    try:
-        dest.write_bytes(await _http_get_bytes(url, timeout=60))
-        meta = _parse_mjcf(str(dest))
-        depot[name] = {"uri": url, "path": str(dest.resolve()), "metadata": meta}
-        _save_depot(depot)
-        return {"success": True, "name": name, "path": str(dest), **meta}
-    except (httpx.HTTPError, OSError) as e:
-        return {"success": False, "error": str(e)}
+    return await asyncio.to_thread(_register_model, f"{_MENAGERIE_RAW}/{name}/scene.xml", name)

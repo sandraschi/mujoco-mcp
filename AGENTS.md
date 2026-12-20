@@ -1,7 +1,7 @@
 # mujoco-mcp — Agent Context
 
 ## What this is
-General-purpose MuJoCo physics simulation via MCP. 20 tools (9 sim + 5 AI + 2 trajectory + 2 population + 1 RL + 1 server).
+General-purpose MuJoCo physics simulation via MCP. 21 tools (9 sim + 5 AI + 2 trajectory + 2 population + 2 RL + 1 server).
 State machine reference implementation (SimState/SimJob pattern). Three.js 3D viewer, WebSocket streaming.
 
 ## Key paths
@@ -26,14 +26,14 @@ State machine reference implementation (SimState/SimJob pattern). Three.js 3D vi
 - `.\start.ps1` — full web dashboard (12 pages)
 - `uv run pytest tests/ -q` — run tests
 - `npx playwright test` — e2e tests (from web_sota/)
-- `uv sync --extra rl` — install RL extras (stable-baselines3)
+- `uv sync --group rl` — install RL extras (stable-baselines3)
 - `just lint` — ruff check
 - `.\mcpb\pack.ps1` — rebuild MCPB bundle
 
 ## New v0.3.0 tools
 - `record_trajectory` / `list_trajectories` — record and inspect sim trajectories
 - `run_population` / `population_results` — parallel param sweeps
-- `train_policy` — PPO/SAC RL training (requires --extra rl)
+- `train_policy` / `training_status` — PPO/SAC training as a background job (requires `uv sync --group rl`)
 - `POST /api/mcp/{tool_name}` — REST bridge for frontend MCP tool calling
 
 ## Gotchas
@@ -41,10 +41,13 @@ State machine reference implementation (SimState/SimJob pattern). Three.js 3D vi
 - State sync via JSON files (state.json, control.json, stop.signal)
 - Body positions/orientations now in state.json for 3D rendering
 - Recording trajectory: `record_trajectory` drops `record.signal`; the runner then writes `trajectory.meta.json` (model identity + `expected_start`) and APPENDS to `trajectory.jsonl` until the sim stops. Frame 0 is `expected_start`, so the binding is exact. `list_trajectories` returns an `integrity` block — check it before trusting a recording. Do not use `write_text()` for the append; it truncates the file to one frame.
-- RL training requires `uv sync --extra rl` (huge install)
+- RL training requires `uv sync --group rl` (huge install: torch). It runs in its own process (`rl_trainer.py`) and reports through `jobs/<id>/rl_status.json`; `reward="auto"` picks a per-robot task for the seeded models (`TASKS` in `rl_trainer.py`), other models get the generic `upright` / `forward` / `still`
+- Depot: a model lives in `models/<name>/` under its original file names, with its includes and assets, and is compiled before it is registered (`model_fetch.py`). Never write a model to `models/<name>.xml` directly: Menagerie scenes include other files
+- The runner paces sim time to the wall clock (`--speed`, default 1.0; 0 = flat out) and writes `state.json` by temp file + rename. Population jobs run `--duration` sim seconds at speed 0 with their variant from `sweep.json`
+- 3D viewer: MuJoCo is Z-up with (w, x, y, z) quaternions; all conversion lives in `web_sota/src/lib/mj-scene.ts` (tested by `bun test tests`). Geoms come from `metadata.json`, meshes, height fields and textures from the binary `GET /api/simulations/{job}/assets` (`viewer_assets.py` writes it, `mj-assets.ts` reads it; `tests/fixtures/viewer_assets.bin` is shared by both test suites)
 - WebSocket endpoint is /ws/sim/{job_id}
 - Offscreen rendering requires mujoco.Renderer (EGL/OSMesa on headless Linux)
-- AI tools fall back to Ollama when ctx.sample unavailable
+- AI tools go through `_ask_llm` in `server.py` (FastMCP 4 has no `ctx.sample`; MCP deprecated sampling, SEP-2577). Local Ollama answers first. Only when Ollama is down is the client's model borrowed: `ctx.session.create_message` on a pre-2026-07-28 connection, `InputRequiredResult` / `ctx.input_responses` on a current one (the tool then runs twice, so keep everything before `_ask_llm` free of side effects)
 
 
 ## Fleet rules: line endings and branches

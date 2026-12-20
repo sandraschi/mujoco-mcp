@@ -10,9 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from mujoco_mcp.server import VERSION, mcp, sim_status
 from web_sota.backend.log_buffer import activity_log
@@ -170,11 +169,10 @@ async def api_simulations_start(body: dict):
     model_name = body.get("model_name") or body.get("modelName") or ""
     headless = body.get("headless", True)
     render = body.get("render", False)
+    speed = float(body.get("speed", 1.0))
     if not model_name:
         return {"success": False, "error": "model_name required"}
-    if asyncio.iscoroutinefunction(start_sim):
-        return await start_sim(model_name=model_name, headless=headless, render=render)
-    return await asyncio.to_thread(start_sim, model_name, headless, render)
+    return await asyncio.to_thread(start_sim, model_name, headless, render, speed)
 
 
 @app.post("/api/simulations/stop")
@@ -200,6 +198,38 @@ async def api_simulation_state(job_id: str):
     if asyncio.iscoroutinefunction(get_state):
         return await get_state(job_id=job_id)
     return await asyncio.to_thread(get_state, job_id)
+
+
+@app.get("/api/simulations/{job_id}/assets")
+async def api_simulation_assets(job_id: str, request: Request):
+    """Meshes, height fields and textures of a job's model (binary, see viewer_assets.py).
+
+    Gzipped once per job for clients that accept it (only this route: compressing every
+    response would buffer the chat event streams).
+    """
+    import asyncio
+    import gzip
+    import re
+
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+
+    path = _JOBS_DIR / job_id / "assets.bin"
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", job_id) or ".." in job_id or not path.is_file():
+        raise HTTPException(status_code=404, detail=f"No viewer assets for job '{job_id}'")
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        packed = path.with_name("assets.bin.gz")
+        if not packed.exists():
+            data = await asyncio.to_thread(lambda: gzip.compress(path.read_bytes(), 6))
+            tmp = packed.with_name(f"{packed.name}.{os.getpid()}.tmp")
+            tmp.write_bytes(data)
+            os.replace(tmp, packed)
+        return FileResponse(
+            packed,
+            media_type="application/octet-stream",
+            headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"},
+        )
+    return FileResponse(path, media_type="application/octet-stream")
 
 
 # Settings — session-scoped (backed by on-disk if needed later)
@@ -476,13 +506,44 @@ async def llm_chat(body: dict):
         return {"error": str(e)}
 
 
+@app.api_route("/mcp", methods=["GET", "POST", "DELETE"], include_in_schema=False)
+async def mcp_without_slash():
+    """Clients configured with ".../mcp" reach the mount at ".../mcp/" (307 keeps the method)."""
+    from fastapi.responses import RedirectResponse
+
+    return RedirectResponse("/mcp/", status_code=307)
+
+
 # Mount MCP HTTP (single shared instance — lifespan is wired above)
 app.mount("/mcp", _mcp_app)
+
+
+def mount_frontend(target: FastAPI, dist_dir: Path) -> None:
+    """Serve the built webapp, answering client-side routes (/viewer, ...) with the app shell.
+
+    A path that names a file is served as that file. Anything else that does not look like a
+    file or an API call gets index.html, so reloads and pasted deep links work.
+    """
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+
+    root = dist_dir.resolve()
+
+    @target.get("/{path:path}", include_in_schema=False)
+    async def frontend(path: str):
+        candidate = (root / path).resolve()
+        if path and candidate.is_file() and root in candidate.parents:
+            return FileResponse(candidate)
+        first = path.split("/", 1)[0]
+        if first in ("api", "mcp", "ws", "assets", "health") or "." in path.rsplit("/", 1)[-1]:
+            raise HTTPException(status_code=404, detail="Not found")
+        return FileResponse(root / "index.html")
+
 
 # Serve frontend static files (if dist exists)
 dist = Path(__file__).resolve().parent.parent / "dist"
 if dist.is_dir():
-    app.mount("/", StaticFiles(directory=str(dist), html=True), name="frontend")
+    mount_frontend(app, dist)
 
 
 def run_dev() -> None:

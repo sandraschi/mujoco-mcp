@@ -2,6 +2,60 @@
 
 ## Unreleased
 
+### Follow-up pass (2026-12-20)
+- **Jobs survive a backend restart**: `list_jobs` and `stop_sim` find runners by job folder
+  (a job whose `state.json` is fresh counts as running), not only the in-memory table.
+- **Deep links**: the backend serves `index.html` for webapp routes such as `/viewer` (they
+  returned 404). `/mcp` without the trailing slash redirects to `/mcp/` (it returned 405).
+- **URDF mesh references are fetched** (`package://`, relative and http paths) into the model
+  folder and the staged URDF is pointed at them.
+- **Viewer assets**: `GET /api/simulations/{job}/assets` replaces `/meshes`. One binary file
+  (quantised vertices, served gzipped) carries meshes, height fields and textures; the Go2 went
+  from 16.4 MB of JSON to 1.5 MB on the wire. Height fields are drawn; textures are drawn on
+  planes and on meshes that carry texture coordinates. The camera ignores floors and bodies that
+  have fallen out of the scene.
+- **RL tasks**: `train_policy(reward="auto")` (new default) picks a per-robot task for the seeded
+  models: cartpole, hopper, walker2d, ant and humanoid follow the Gymnasium v5 reward and
+  termination definitions; `go2` and `h1` are basic forward-walking tasks (speed, alive bonus,
+  control cost, fall detection), not tuned gaits. Other models fall back to `upright`.
+- **Tool annotations reach clients**: they were passed under keys the protocol does not know
+  (`readonly`), so no tool ever carried a hint. Now `readOnlyHint` / `destructiveHint`.
+- **FastMCP `>=4.2,<5`** (was `>=3.4.4,<4`; MCP SDK 2.x). FastMCP 4 removed `ctx.sample`
+  (MCP deprecated sampling, SEP-2577), so the five AI tools now go through one helper: local
+  Ollama answers first, and only when it is down is the client's model borrowed (through the
+  session on an older protocol, through an `InputRequiredResult` round trip on 2026-07-28).
+  Before this fix the bump made them fall to Ollama on a swallowed
+  `AttributeError`.
+- RobotCraft's 6 s Go2 trot was re-measured against the real-time runner on MuJoCo 4.2:
+  1.21 to 1.23 m, upright (tuned at 1.16 m on 3.9). No retune.
+
+### MuJoCo 4.x and defect pass (2026-12-20)
+- **MuJoCo `>=4.2,<5`** (was `>=3.2`, locked 3.9.0). Suite and live runs verified on 4.2.0.
+- **Depot holds whole models**: `load_model`, the REST model routes, `discover_model` and
+  `scripts/seed_depot.py` fetch the top-level file with its `<include>` files, meshes, textures
+  and height fields into `models/<name>/`, compile it, and register it only if it compiles.
+  Menagerie robots (Unitree H1, Go2) now load; before, only `scene.xml` was copied and the model
+  crashed at `start_sim`. Depot names are validated (no path separators). Existing flat
+  `models/<name>.xml` entries keep working.
+- **`run_population` applies its sweeps**: `sweep.json` was written and never read, so every
+  variant ran identical physics and no job ever finished. Each job now applies its variant
+  (gravity, timestep, damping, friction, wind, density, viscosity), runs `duration` sim seconds
+  and completes. An unknown parameter is refused. A crashed job is reported as crashed.
+- **Real-time pacing**: the runner paces sim time against the wall clock (`speed`, default 1.0;
+  0 = flat out). It used to sleep half a timestep per step, about 1.7x real time at 2 ms.
+- **3D viewer**: MuJoCo's Z-up frame and (w, x, y, z) quaternions are converted (models lay on
+  their side); real geoms and meshes are drawn instead of one sphere per body; the camera frames
+  the model. The viewer socket pushes state at up to 30 Hz (it waited up to 5 s per update).
+- **`train_policy` runs in the background** and returns a job id; new `training_status` tool.
+  Rewards `upright`, `forward`, `still` replace `qpos[0] - |qvel[0]|`; actions are scaled to
+  each actuator's ctrlrange; episodes are truncated, not terminated, at the step limit.
+- **Rendering**: a missing GL context no longer kills a `render=True` job; frames are capped at
+  the newest 200.
+- **`state.json` is written atomically** (temp file + rename).
+- Webapp: Population page polls until the jobs finish and offers the supported parameters; RL
+  page polls training progress and has a reward selector. `bun test tests` added.
+- Docs: tool count 21, depot layout, state fields (no contacts), URDF scope corrected.
+
 ### Hardening (assfix 2026-10-05, score 51 → 96)
 - Launcher: reverted `fleet-start.config.ps1` regression (`UvicornTarget` back to
   `web_sota.backend.server:app`, `FrontendPort` back to 11047); fixed `mcpb-pack`

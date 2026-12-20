@@ -23,7 +23,8 @@
     {"name": "list_trajectories", "description": "Query trajectory metadata (frame count, time range)"},
     {"name": "run_population", "description": "Launch N parallel sims with parameter sweeps"},
     {"name": "population_results", "description": "Aggregate results from completed population sims"},
-    {"name": "train_policy", "description": "Train PPO/SAC policy via stable-baselines3"},
+    {"name": "train_policy", "description": "Start PPO/SAC training (stable-baselines3) as a background job"},
+    {"name": "training_status", "description": "Progress and result of a training job"},
     {"name": "shutdown_server", "description": "Gracefully shut down the mujoco-mcp server (requires confirm)"}
   ],
   "keywords": ["mujoco", "physics", "simulation", "robotics", "mcp"],

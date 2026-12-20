@@ -8,6 +8,7 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"check": "tsc --noEmit",
+		"test": "bun test tests",
 		"biome:ci": "biome check src",
 		"biome:fix": "biome check --write src"
 	},

@@ -49,6 +49,10 @@ jobs:
         working-directory: web_sota
         run: bunx tsc --noEmit
 
+      - name: Viewer scene tests
+        working-directory: web_sota
+        run: bun test tests
+
       - name: Biome lint
         working-directory: web_sota
         run: bunx @biomejs/biome check src/

@@ -1,11 +1,17 @@
 import argparse
 import json
 import logging
+import os
 import time
 from pathlib import Path
 
 import mujoco
 import numpy as np
+
+try:  # imported as a package module (tests, tools)
+    from . import viewer_assets
+except ImportError:  # run as a script: this file's folder is on sys.path
+    import viewer_assets  # pyright: ignore[reportMissingImports]
 
 logger = logging.getLogger("mujoco_mcp.sim_runner")
 
@@ -37,6 +43,101 @@ def _png_encode(rgb: np.ndarray, width: int, height: int) -> bytes:
 
 
 TRAJECTORY_SCHEMA_VERSION = 1
+MAX_FRAMES = 200
+# Geom groups the MuJoCo viewer shows by default; Menagerie keeps collision geoms in group 3.
+VISIBLE_GROUPS = (0, 1, 2)
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    """Write via a temp file and rename, so a reader never sees a half-written file.
+
+    On Windows the rename fails while a reader holds the target open; that write is skipped
+    (the previous complete state stays) rather than crashing the simulation.
+    """
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    try:
+        os.replace(tmp, path)
+    except PermissionError:
+        tmp.unlink(missing_ok=True)
+
+
+def pace_delay(sim_elapsed: float, wall_elapsed: float, speed: float) -> float:
+    """Seconds to sleep so sim time advances at ``speed`` x wall time; 0 = unthrottled."""
+    if speed <= 0:
+        return 0.0
+    return max(0.0, sim_elapsed / speed - wall_elapsed)
+
+
+def prune_frames(frame_dir: Path, keep: int = MAX_FRAMES) -> None:
+    """Delete all but the newest ``keep`` frames (names sort by step)."""
+    frames = sorted(frame_dir.glob("frame_*.png"))
+    for old in frames[: max(0, len(frames) - keep)]:
+        old.unlink(missing_ok=True)
+
+
+def apply_sweep(model, sweep: dict) -> None:
+    """Apply one population variant's physics parameters to a compiled model.
+
+    ``gravity`` (z, or [x, y, z]), ``timestep``, ``damping`` (all dofs), ``friction``
+    (sliding friction of all geoms), ``wind`` ([x, y, z]), ``density``, ``viscosity``.
+    An unknown parameter raises, so a variant never silently runs the default physics.
+    """
+    for param, value in sweep.items():
+        if param == "gravity":
+            if isinstance(value, (list, tuple)):
+                model.opt.gravity[:] = value
+            else:
+                model.opt.gravity[2] = float(value)
+        elif param == "timestep":
+            model.opt.timestep = float(value)
+        elif param == "damping":
+            model.dof_damping[:] = float(value)
+        elif param == "friction":
+            model.geom_friction[:, 0] = float(value)
+        elif param == "wind":
+            model.opt.wind[:] = value
+        elif param in ("density", "viscosity"):
+            setattr(model.opt, param, float(value))
+        else:
+            raise ValueError(
+                f"Unknown sweep parameter {param!r}. Supported: gravity, timestep, damping, "
+                "friction, wind, density, viscosity"
+            )
+
+
+def geom_specs(model) -> list[dict]:
+    """Visible geoms as primitives in their body frame, for the web 3D viewer.
+
+    Positions and quaternions are MuJoCo's own (Z up, quaternion w x y z). ``mesh``, ``hfield``
+    and ``tex`` are ids into the job's assets.bin (see viewer_assets), -1 when not used.
+    """
+    specs = []
+    for i in range(model.ngeom):
+        if int(model.geom_group[i]) not in VISIBLE_GROUPS:
+            continue
+        rgba = model.geom_rgba[i].tolist()
+        mat = int(model.geom_matid[i])
+        if mat >= 0:
+            rgba = model.mat_rgba[mat].tolist()
+        gtype = mujoco.mjtGeom(int(model.geom_type[i])).name.removeprefix("mjGEOM_").lower()
+        specs.append(
+            {
+                "name": mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, i) or f"geom_{i}",
+                "type": gtype,
+                "body": int(model.geom_bodyid[i]),
+                "size": model.geom_size[i].tolist(),
+                "pos": model.geom_pos[i].tolist(),
+                "quat": model.geom_quat[i].tolist(),
+                "rgba": rgba,
+                "mesh": int(model.geom_dataid[i]) if gtype == "mesh" else -1,
+                "hfield": int(model.geom_dataid[i]) if gtype == "hfield" else -1,
+                "tex": viewer_assets.texture_of(model, i),
+                "texrepeat": model.mat_texrepeat[mat].tolist() if mat >= 0 else [1.0, 1.0],
+                "texuniform": bool(model.mat_texuniform[mat]) if mat >= 0 else False,
+            }
+        )
+    return specs
 
 
 def _state_dict(model, data, step: int, actuator_map: dict, sensor_map: dict) -> dict:
@@ -71,7 +172,7 @@ def _state_dict(model, data, step: int, actuator_map: dict, sensor_map: dict) ->
 
 
 def _write_state(path: Path, model, data, step: int, actuator_map: dict, sensor_map: dict):
-    path.write_text(json.dumps(_state_dict(model, data, step, actuator_map, sensor_map)))
+    atomic_write_text(path, json.dumps(_state_dict(model, data, step, actuator_map, sensor_map)))
 
 
 def _trajectory_meta(
@@ -108,6 +209,13 @@ def main():
     parser.add_argument("--headless", action="store_true", default=True)
     parser.add_argument("--render", action="store_true", default=False)
     parser.add_argument("--frame-interval", type=int, default=50)
+    parser.add_argument("--max-frames", type=int, default=MAX_FRAMES)
+    parser.add_argument(
+        "--speed", type=float, default=1.0, help="sim seconds per wall second; 0 = unthrottled"
+    )
+    parser.add_argument(
+        "--duration", type=float, default=0.0, help="stop after this much sim time; 0 = run on"
+    )
     args = parser.parse_args()
 
     job_dir = Path(args.jobs_dir) / args.job_id
@@ -123,7 +231,14 @@ def main():
     if frame_dir:
         frame_dir.mkdir(exist_ok=True)
 
-    model = mujoco.MjModel.from_xml_path(args.model_path)
+    try:
+        model = mujoco.MjModel.from_xml_path(args.model_path)
+        sweep_path = job_dir / "sweep.json"
+        sweep = json.loads(sweep_path.read_text(encoding="utf-8")) if sweep_path.exists() else {}
+        apply_sweep(model, sweep)
+    except Exception as e:
+        (job_dir / "error.txt").write_text(str(e), encoding="utf-8")
+        raise
     data = mujoco.MjData(model)
 
     actuator_map = {}
@@ -140,7 +255,7 @@ def main():
     if args.render:
         try:
             renderer = mujoco.Renderer(model)
-        except (RuntimeError, ImportError) as e:
+        except Exception as e:  # noqa: BLE001 - no GL context raises mujoco.FatalError
             logger.warning("Renderer init failed (continuing without): %s", e)
             renderer = None
 
@@ -149,9 +264,18 @@ def main():
         parent = model.body_parentid[i]
         body_parents.append(int(parent) if parent >= 0 else -1)
 
+    geoms = geom_specs(model)
+    assets = viewer_assets.encode(model, geoms)
+    if assets:
+        (job_dir / "assets.bin").write_bytes(assets)
+
     metadata = {
         "model_path": args.model_path,
         "headless": args.headless,
+        "speed": args.speed,
+        "sweep": sweep,
+        "geoms": geoms,
+        "has_assets": bool(assets),
         "nq": model.nq,
         "nv": model.nv,
         "nu": model.nu,
@@ -174,9 +298,11 @@ def main():
     _write_state(state_path, model, data, step, actuator_map, sensor_map)
 
     recording = False
+    max_steps = round(args.duration / dt) if args.duration > 0 else 0
+    wall_start = time.monotonic()
 
     try:
-        while not stop_path.exists():
+        while not stop_path.exists() and not (max_steps and step >= max_steps):
             if control_path.exists():
                 try:
                     ctrl_cmds = json.loads(control_path.read_text())
@@ -233,10 +359,15 @@ def main():
                     height, width = rgb.shape[:2]
                     png = _png_encode(rgb, width, height)
                     (frame_dir / f"frame_{step:08d}.png").write_bytes(png)
-                except (RuntimeError, OSError) as e:
+                    prune_frames(frame_dir, args.max_frames)
+                except Exception as e:  # noqa: BLE001 - a failed frame must not end the sim
                     logger.warning("Render failed at step %d: %s", step, e)
 
-            time.sleep(max(dt * 0.5, 0.001))
+            # Pace against the wall clock (not a fixed sleep per step), and still poll the
+            # control and stop files at least every few milliseconds.
+            delay = pace_delay(step * dt, time.monotonic() - wall_start, args.speed)
+            if delay > 0:
+                time.sleep(delay)
     except Exception as e:
         (job_dir / "error.txt").write_text(str(e))
         raise

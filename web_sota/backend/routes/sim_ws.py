@@ -29,44 +29,43 @@ async def sim_state_stream(ws: WebSocket, job_id: str):
 
     await ws.send_json({"type": "meta", "data": meta})
 
+    async def answer_pings():
+        # Runs beside the state loop. Waiting for client messages inside that loop held every
+        # state update back by up to 5 s.
+        try:
+            while True:
+                if await ws.receive_text() == "ping":
+                    await ws.send_json({"type": "pong"})
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+
+    pings = asyncio.create_task(answer_pings())
     last_mtime = 0
     try:
-        while True:
-            try:
-                raw = await asyncio.wait_for(ws.receive_text(), timeout=5)
-                if raw == "ping":
-                    await ws.send_json({"type": "pong"})
-            except TimeoutError:
-                pass
-            except WebSocketDisconnect:
-                break
-
+        while not pings.done():
             if state_path.exists():
                 mtime = state_path.stat().st_mtime
                 if mtime != last_mtime:
                     last_mtime = mtime
-                    state = json.loads(state_path.read_text())
-                    await ws.send_json({"type": "state", "data": state})
+                    try:
+                        state = json.loads(state_path.read_text())
+                    except (json.JSONDecodeError, OSError):
+                        state = None  # a job from an older runner, caught mid-write
+                    if state is not None:
+                        await ws.send_json({"type": "state", "data": state})
 
-            done = (job_dir / "completed.txt").exists()
             crashed = (job_dir / "error.txt").exists()
-            if done or crashed:
-                if crashed:
-                    err = job_dir / "error.txt"
-                    await ws.send_json(
-                        {
-                            "type": "done",
-                            "error": err.read_text() if err.exists() else "crashed",
-                        }
-                    )
-                else:
-                    await ws.send_json({"type": "done", "error": None})
+            if crashed or (job_dir / "completed.txt").exists():
+                error = (job_dir / "error.txt").read_text() if crashed else None
+                await ws.send_json({"type": "done", "error": error})
                 break
 
-            await asyncio.sleep(0.05)
-    except WebSocketDisconnect:
+            await asyncio.sleep(1 / 30)
+    except (WebSocketDisconnect, RuntimeError):
         pass
     except Exception:
         import logging
 
         logging.getLogger(__name__).exception("WebSocket error for job %s", job_id)
+    finally:
+        pings.cancel()

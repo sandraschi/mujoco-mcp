@@ -4,13 +4,13 @@
 
 [![CI](https://github.com/sandraschi/mujoco-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/sandraschi/mujoco-mcp/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
-[![FastMCP](https://img.shields.io/badge/FastMCP-3.4-blue)](https://github.com/jlowin/fastmcp)
+[![FastMCP](https://img.shields.io/badge/FastMCP-4.2-blue)](https://github.com/jlowin/fastmcp)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
 > **First time?** Complete [docs/ONBOARDING.md](docs/ONBOARDING.md) before expecting live host calls — it covers `mujoco_available: false` → MOCK → live.
 
-mujoco-mcp exposes the MuJoCo physics engine as an MCP server. Load any MJCF/URDF model, start and stop simulations, read full state (positions, velocities, contacts), apply joint torques or position targets, and export render frames. The server manages a model depot, a job queue, and a per-job state machine so agents can run concurrent or sequential sims without collision. When MuJoCo is not installed the server still starts (`status: "degraded"`, `mujoco_available: false`) and the dashboard shows **MOCK** sample data (Joe Mocky / Sandra Mockinger) until you `uv sync` + MSVC fix.
+mujoco-mcp exposes the MuJoCo physics engine as an MCP server. Load any MJCF model (with its includes and meshes; a URDF is fetched with the meshes it references), start and stop simulations, read full state (positions, velocities, body poses, sensors), apply joint torques or position targets, and export render frames. The server manages a model depot, a job queue, and a per-job state machine so agents can run concurrent or sequential sims without collision. When MuJoCo is not installed the server still starts (`status: "degraded"`, `mujoco_available: false`) and the dashboard shows **MOCK** sample data (Joe Mocky / Sandra Mockinger) until you `uv sync` + MSVC fix.
 
 **New in 0.3.0:** Real-Time 3D WebGL Viewer with WebSocket state streaming, Trajectory Recorder + Timeline Playback, Population Runner for parallel parameter sweeps, Gestural MJCF Editor with TransformControls, RL Training Playground (PPO/SAC via stable-baselines3), plus two MuJoCo-specific pages (MuJoCo & Fleet) in the 16-page dashboard.
 
@@ -47,8 +47,8 @@ Open theDashboard at `http://127.0.0.1:11047` → **MuJoCo** (engine deep dive) 
 
 | Layer | Tech | Why |
 |-------|------|-----|
-| **Physics** | MuJoCo `>=3.2` (C, autodiff) | Soft contact, elliptic cone, built-in derivatives — 10–50× realtime on one CPU |
-| **MCP** | FastMCP `>=3.4.4,<4` (Python) | `@mcp.tool(annotations=)` + `@mcp.resource` + `@mcp.prompt` + `ctx.sample` + Prefab cards |
+| **Physics** | MuJoCo `>=4.2,<5` (C, autodiff) | Soft contact, elliptic cone, built-in derivatives — 10–50× realtime on one CPU |
+| **MCP** | FastMCP `>=4.2,<5` (Python) | `@mcp.tool(annotations=)` + `@mcp.resource` + `@mcp.prompt` + local Ollama for the AI tools (client model as fallback) + Prefab cards |
 | **Backend** | FastAPI + Uvicorn on `web_sota.backend.server:app` | REST `/api/*` + MCP streamable HTTP `/mcp` + WebSocket `/ws/sim/{job}` + CORS for Tauri/Tailscale |
 | **IPC** | `_sim_runner.py` subprocess + JSON files (`state.json`, `control.json`, `metadata.json`) | Crash isolation — a bad MJCF cannot kill the MCP server |
 | **Webapp** | React 19 + Vite 6 + Tailwind 4 + Zustand 5 + Three.js 0.185 + OrbitControls | Dark Slate-950, Lucide not emoji, `store/llm.ts` LLM global, `lib/use-zoom` Tauri zoom |
@@ -69,7 +69,7 @@ MuJoCo solves articulated-body dynamics in generalized coordinates (joints *are*
 | 2009–12 | Emanuel Todorov (U. Washington) builds MuJoCo at Roboti LLC — first engine to simulate humanoids with contacts faster than realtime on a single CPU. |
 | 2015–21 | DM Control Suite + Gym adopt it; de-facto RL locomotion engine. Commercial license (~$3k/seat) but free for academics. |
 | Oct 2021 | DeepMind acquires → Apache 2.0 on `google-deepmind/mujoco`. Menagerie (30+ robots: Unitree H1/Go2, Shadow Hand, Franka) added. |
-| 2022–now | ~12k GitHub stars, 200+ contributors, `mujoco>=3.2` with autodiff, Brax/JAX GPU pipeline (10k parallel envs), MuJoCo Playground. This server wraps MuJoCo directly, no wrapper. |
+| 2022–now | ~12k GitHub stars, 200+ contributors, MuJoCo 4.x with autodiff, Brax/JAX GPU pipeline (10k parallel envs), MuJoCo Playground. This server wraps MuJoCo directly, no wrapper. |
 
 ### Community
 
@@ -175,16 +175,16 @@ See also the **Fleet** page in the dashboard (live links to each) and the **MuJo
 
 ## Tools
 
-All 20 tools are annotated with READ_ONLY or MUTATING for agent safety.
+All 21 tools are annotated with READ_ONLY or MUTATING for agent safety.
 
 ### Sim Tools (9)
 | Tool | Annotation | Description |
 |------|-----------|-------------|
 | `sim_status` | READ_ONLY | Health check — MuJoCo availability, active jobs, model depot count |
-| `load_model` | MUTATING | Load an MJCF or URDF model into the depot |
-| `start_sim` | MUTATING | Start a simulation job from a depot model |
+| `load_model` | MUTATING | Fetch a model with its includes and meshes into `models/<name>/`, compile it, register it (rejected if it does not compile) |
+| `start_sim` | MUTATING | Start a simulation job from a depot model, paced to real time (`speed` = sim s per real s, 0 = flat out) |
 | `stop_sim` | MUTATING | Stop a running simulation job |
-| `get_state` | READ_ONLY | Read full simulation state (qpos, qvel, contacts, sensor data) |
+| `get_state` | READ_ONLY | Read simulation state (qpos, qvel, body poses, actuator values, sensor data) |
 | `apply_control` | MUTATING | Apply joint torque, position, or velocity control |
 | `list_models` | READ_ONLY | List all models in the depot |
 | `list_jobs` | READ_ONLY | List active and completed simulation jobs |
@@ -193,7 +193,7 @@ All 20 tools are annotated with READ_ONLY or MUTATING for agent safety.
 ### AI Tools (5)
 | Tool | Annotation | Description |
 |------|-----------|-------------|
-| `agentic_sim_workflow` | MUTATING | Multi-step simulation workflow via LLM sampling |
+| `agentic_sim_workflow` | MUTATING | Plan a multi-step simulation workflow with an LLM (text plan, not executed) |
 | `natural_language_control` | MUTATING | Control the sim via natural language ("raise the arm 30 degrees") |
 | `analyze_sim_state` | READ_ONLY | State vector analysis — contact forces, energy, stability metrics |
 | `analyze_sim_logs` | READ_ONLY | Parse sim logs for timestep warnings, solver failures |
@@ -208,13 +208,14 @@ All 20 tools are annotated with READ_ONLY or MUTATING for agent safety.
 ### Population Tools (2)
 | Tool | Annotation | Description |
 |------|-----------|-------------|
-| `run_population` | MUTATING | Launch N parallel sims with parameter sweeps |
+| `run_population` | MUTATING | One sim per parameter variant (gravity, timestep, damping, friction, wind, density, viscosity), each run for `duration` sim seconds |
 | `population_results` | READ_ONLY | Aggregate results from completed population sims |
 
-### RL Training Tool (1)
+### RL Training Tools (2)
 | Tool | Annotation | Description |
 |------|-----------|-------------|
-| `train_policy` | MUTATING | Train PPO/SAC policy via stable-baselines3 |
+| `train_policy` | MUTATING | Start PPO/SAC training (stable-baselines3) as a background job; reward `auto` (per-robot task for the seeded models) or `upright`, `forward`, `still` |
+| `training_status` | READ_ONLY | Progress, mean episode reward and saved policy of a training job |
 
 ### Server Tool (1)
 | Tool | Annotation | Description |
@@ -252,7 +253,7 @@ AI features use the LLM through the `/api/llm/chat` endpoint, with auto-discover
 mujoco-mcp runs simulations as isolated subprocesses (one per job), communicating over JSON files on disk for crash isolation. The server uses a state machine (SimState: IDLE → MODEL_LOADED → STARTING → RUNNING → STOPPING → STOPPED/CRASHED) for lifecycle management.
 
 ```
-MCP Client  ──►  mujoco-mcp (FastMCP 3.4)
+MCP Client  ──►  mujoco-mcp (FastMCP 4.2)
                         │
               ┌─────────┴──────────┐
               │  Job Scheduler      │
@@ -286,7 +287,7 @@ Desktop:  Tauri Shell ──► FastAPI Backend (11046)  — web_sota.backend.se
 |-----|----------|
 | `docs/CONFIGURATION.md` | Env vars, ports (11046/11047), CORS, Vite proxy, fleet launcher |
 | `docs/ONBOARDING.md` | Wrappee/account flow, costs, pitfalls, sanity check — big red **Start MuJoCo Quickstart** CTA on Dashboard (`data-testid="onboarding-cue"`) |
-| `docs/TOOLS.md` | Full reference for all 20 tools with inputs, outputs, examples |
+| `docs/TOOLS.md` | Full reference for all 21 tools with inputs, outputs, examples |
 | `docs/SETUP.md` | Installation, configuration, MuJoCo Menagerie setup, troubleshooting |
 | `docs/ARCHITECTURE.md` | State machine design, job lifecycle, worker pool |
 | `docs/MUJOCO_VS_OTHERS.md` | Full comparison matrix, decision flowchart, MJCF vs URDF |

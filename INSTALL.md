@@ -6,7 +6,7 @@
 
 - **Python 3.11+** + `uv` (`pip install uv` or `winget install --id=astral-sh.uv`)
 - **Node 20+ + bun** (`https://bun.sh`) — only for dashboard dev
-- **MuJoCo `>=3.2`** — pip wheel, installed by `uv sync` (Windows may need MSVC Build Tools — see ONBOARDING Pitfalls)
+- **MuJoCo `>=4.2,<5`** — pip wheel, installed by `uv sync` (Windows may need MSVC Build Tools — see ONBOARDING Pitfalls)
 
 ## Option A — Source (dev, Windows-first)
 

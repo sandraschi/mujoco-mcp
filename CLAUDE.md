@@ -2,10 +2,11 @@
 
 ## What this is
 General-purpose MuJoCo physics simulation via MCP. Load any MJCF/XML model,
-control it, monitor state — all through MCP tools. 14 tools total (9 sim + 5 AI).
+control it, monitor state — all through MCP tools. 21 tools total (9 sim + 5 AI + 2 trajectory + 2 population + 2 RL + 1 server).
 
 ## Key paths
-- `src/mujoco_mcp/server.py` — 14 MCP tools
+- `src/mujoco_mcp/server.py` — the MCP tools
+- `src/mujoco_mcp/model_fetch.py` — fetches a model with its includes/meshes into `models/<name>/` and compiles it
 - `src/mujoco_mcp/_sim_runner.py` — background sim subprocess
 - `web_sota/backend/server.py` — FastAPI backend (port 11046)
 - `web_sota/src/` — React frontend (port 11047)
@@ -14,6 +15,7 @@ control it, monitor state — all through MCP tools. 14 tools total (9 sim + 5 A
 
 ## Commands
 - `uv run pytest tests/ -q` — unit tests
+- `bun test tests` — viewer scene tests (from web_sota/)
 - `npx playwright test` — e2e tests (from web_sota/)
 - `ruff check src/ web_sota/backend/` — lint
 - `uv run python -m mujoco_mcp` — start MCP stdio
@@ -21,6 +23,7 @@ control it, monitor state — all through MCP tools. 14 tools total (9 sim + 5 A
 
 ## Gotchas
 - Sim runs as subprocess for isolation (crash-safe)
-- State sync via JSON files (state.json, control.json, stop.signal)
+- State sync via JSON files (state.json, control.json, stop.signal); state.json is written atomically
+- The runner is paced to real time (`--speed`); MuJoCo pin is `>=4.2,<5`
 - Offscreen rendering uses mujoco.Renderer — requires EGL or OSMesa on headless
-- AI tools fall back to Ollama when ctx.sample is unavailable
+- AI tools use `_ask_llm`: local Ollama first; if it is down, the client's model when it offers sampling (session call on old protocols, `InputRequiredResult` round trip on 2026-07-28). FastMCP 4 has no `ctx.sample`

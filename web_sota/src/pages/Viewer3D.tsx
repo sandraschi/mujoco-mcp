@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { decodeAssets } from "../lib/mj-assets";
 import { type SimMeta, SimRenderer, type SimState } from "../lib/sim-renderer";
 
 export default function Viewer3D() {
@@ -58,14 +59,26 @@ export default function Viewer3D() {
         const msg = JSON.parse(event.data);
         if (msg.type === "meta") {
           const meta = msg.data as SimMeta;
-          if (meta.body_names) renderer.buildScene(meta);
+          if (meta.body_names) {
+            renderer.buildScene(meta);
+            if (meta.has_assets) {
+              // Meshes, height fields and textures come once, as one binary file.
+              fetch(`/api/simulations/${selectedJob}/assets`)
+                .then((r) => (r.ok ? r.arrayBuffer() : new ArrayBuffer(0)))
+                .then((buffer) => {
+                  if (rendererRef.current === renderer) renderer.buildScene(meta, decodeAssets(buffer));
+                })
+                .catch(() => {});
+            }
+          }
           setConnected(true);
-          setStatus(`Model: ${meta.body_names?.[0] || "unknown"} — ${meta.body_names?.length || 0} bodies`);
+          const drawn = meta.geoms ? `${meta.geoms.length} geoms` : "no geometry (older job)";
+          setStatus(`${meta.body_names?.length || 0} bodies, ${drawn}`);
         } else if (msg.type === "state") {
           const state = msg.data as SimState;
           if (state.body_positions) renderer.updateState(state);
-          setSimTime(state.time);
-          setSimStep(state.step);
+          setSimTime(state.time ?? 0);
+          setSimStep(state.step ?? 0);
         } else if (msg.type === "done") {
           setStatus(msg.error ? `Crashed: ${msg.error}` : "Simulation completed");
           setConnected(false);

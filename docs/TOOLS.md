@@ -1,6 +1,6 @@
 # mujoco-mcp Tool Reference
 
-20 tools: 9 simulation lifecycle + 5 AI workflow + 2 trajectory + 2 population + 1 RL + 1 server.
+21 tools: 9 simulation lifecycle + 5 AI workflow + 2 trajectory + 2 population + 2 RL + 1 server.
 
 ---
 
@@ -44,8 +44,10 @@ await sim_status()
 **Inputs:**
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| uri | str | Yes | Local file path or http(s)/ftp URL to an MJCF/XML model file |
-| name | str | Yes | Friendly name for the depot entry |
+| uri | str | Yes | Local file path or http(s) URL of the top-level MJCF file. Everything it references (`<include>`, meshes, textures, height fields) is fetched with it |
+| name | str | Yes | Depot name: letters, digits, `_`, `-`, `.` (max 80). The model is stored in `models/<name>/` |
+
+The model is compiled before it is registered; one that does not compile returns `success: false` and leaves any earlier model of that name in place.
 
 **Output:**
 ```json
@@ -71,7 +73,8 @@ await load_model(uri="C:/models/my_robot.xml", name="my_robot")
 |-----------|------|----------|-------------|
 | model_name | str | Yes | Name from load_model or list_models |
 | headless | bool | No | Run without GUI viewer (default: True) |
-| render | bool | No | Enable offscreen frame rendering (requires headless=True; default: False) |
+| render | bool | No | Enable offscreen frame rendering (requires headless=True; default: False). The newest 200 frames are kept |
+| speed | float | No | Sim seconds per real second (default 1.0 = real time; 0 = as fast as possible) |
 
 **Output:**
 ```json
@@ -233,7 +236,7 @@ await export_frame(job_id="a1b2c3d4")
 
 ### agentic_sim_workflow
 
-**Description:** Uses the host LLM (via MCP sampling) to plan and execute a multi-step simulation workflow. Falls back to Ollama when sampling is unavailable.
+**Description:** Asks a language model to plan a multi-step simulation workflow and returns the plan as text (it does not call the tools itself). The local Ollama model answers; if Ollama is not running and the client offers sampling, the client's model is asked instead (on the 2026-07-28 protocol the tool first returns an input request and the client calls it again with the answer). The same applies to the other AI tools; `sampling_used` / `source` say which model answered.
 
 **Inputs:**
 | Parameter | Type | Required | Description |
@@ -439,6 +442,54 @@ list_trajectories(job_id="abc12345")
 
 ---
 
+## Population Tools
+
+### run_population
+
+One background sim per parameter variant. Every value of a parameter is a variant; several
+parameters are crossed. Each job runs `duration` seconds of sim time as fast as it can and then
+completes.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| model_name | str | Yes | Depot model |
+| param_sweeps | list | Yes | `[{"param": str, "values": list}]`. Params: `gravity` (z or [x,y,z]), `timestep`, `damping` (all dofs), `friction` (sliding, all geoms), `wind` ([x,y,z]), `density`, `viscosity`. An unknown param is refused |
+| count | int | No | Cap on variants launched (default 5, never above the CPU count) |
+| duration | float | No | Sim seconds per job (default 10) |
+
+### population_results
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| job_ids | list | Yes | Job ids from run_population |
+
+Returns each job's `status` (`running`, `completed`, `crashed`), its `params` and `final_state`.
+
+## RL Tools
+
+Need `uv sync --group rl`. Observations are qpos + qvel; actions in [-1, 1] are scaled to each
+actuator's ctrlrange. `auto` uses a per-robot task where one exists; the rest are generic baselines.
+
+### train_policy
+
+Starts training in its own process and returns at once.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| model_name | str | Yes | Depot model (needs at least one actuator) |
+| algorithm | str | No | `PPO` (default) or `SAC` |
+| total_timesteps | int | No | Default 50000 |
+| reward | str | No | `auto` (default): the task for the model if it is one of the seeded robots, else `upright`. Tasks: `cartpole`, `hopper`, `walker2d`, `ant`, `humanoid` (Gymnasium v5 reward and termination), `go2`, `h1` (basic forward walking). A task is refused for a model it was not written for. Generic: `upright` (centre-of-mass height), `forward` (centre-of-mass speed along +x), `still` (negative squared joint speed) |
+
+### training_status
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| job_id | str | Yes | Job id from train_policy |
+
+Returns `state` (`running`, `completed`, `failed`), `timesteps_done`, `mean_episode_reward`,
+`model_saved` (policy zip) or `error`.
+
 ## Response Invariant
 
 All tools answer with `{"success": bool, ...}` and follow one rule
@@ -453,7 +504,7 @@ them today; the remaining tools still return dict literals and are a follow-up.
 
 ---
 
-## Server Tool (20)
+## Server Tool (21)
 
 ### shutdown_server
 
