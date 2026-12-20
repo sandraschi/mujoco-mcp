@@ -26,4 +26,4 @@ control it, monitor state — all through MCP tools. 21 tools total (9 sim + 5 A
 - State sync via JSON files (state.json, control.json, stop.signal); state.json is written atomically
 - The runner is paced to real time (`--speed`); MuJoCo pin is `>=4.2,<5`
 - Offscreen rendering uses mujoco.Renderer — requires EGL or OSMesa on headless
-- AI tools use `_ask_llm`: client sampling for legacy-protocol clients that offer it, otherwise local Ollama (FastMCP 4 has no `ctx.sample`)
+- AI tools use `_ask_llm`: the client's model when it offers sampling (session call on old protocols, `InputRequiredResult` round trip on 2026-07-28), otherwise local Ollama (FastMCP 4 has no `ctx.sample`)

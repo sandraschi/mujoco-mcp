@@ -1,12 +1,16 @@
 """How the AI tools reach a language model.
 
-FastMCP 4 has no ``ctx.sample``. A client that still offers sampling is asked through the
-session; every other client gets the local Ollama model.
+FastMCP 4 has no ``ctx.sample``. A client that offers sampling is asked: through the session
+on a pre-2026-07-28 connection, by handing the question back as an input request on a current
+one. Every other client gets the local Ollama model.
 """
 
 from types import SimpleNamespace
 
+import mcp.types as mcp_types
 import pytest
+from fastmcp import Client
+from mcp.shared.exceptions import NoBackChannelError
 
 from mujoco_mcp import server
 
@@ -30,8 +34,8 @@ class FakeSession:
         return SimpleNamespace(content=SimpleNamespace(type="text", text=self.reply))
 
 
-def ctx_with(session):
-    return SimpleNamespace(session=session)
+def ctx_with(session, input_responses=None):
+    return SimpleNamespace(session=session, input_responses=input_responses)
 
 
 @pytest.fixture
@@ -90,3 +94,41 @@ async def test_tools_report_where_the_answer_came_from(ollama):
     local = await server.agentic_sim_workflow(goal="hop", ctx=None)
     assert local["plan_and_result"] == "from ollama"
     assert local["sampling_used"] is False
+
+
+async def test_a_current_client_is_handed_the_question(ollama):
+    session = FakeSession(fail=NoBackChannelError("sampling/createMessage"))
+    asked = await server._ask_llm(ctx_with(session), "plan a hop")
+    assert isinstance(asked, mcp_types.InputRequiredResult)
+    request = asked.input_requests["llm"]
+    assert request.params.messages[0].content.text == "plan a hop"
+    assert ollama == []
+
+
+async def test_the_answer_a_current_client_sends_back_is_used(ollama):
+    answer = SimpleNamespace(content=SimpleNamespace(type="text", text="client answer"))
+    ctx = ctx_with(FakeSession(), input_responses={"llm": answer})
+    assert await server._ask_llm(ctx, "plan a hop") == ("client answer", True)
+    assert ctx.session.asked == []
+
+
+async def test_a_real_client_with_a_model_answers_the_tool(monkeypatch):
+    def down(prompt):
+        raise ConnectionError("ollama is not running")
+
+    monkeypatch.setattr(server, "_ollama_generate", down)
+
+    async def model(messages, params, context):
+        return "the client's own model"
+
+    async with Client(server.mcp, sampling_handler=model) as client:
+        result = await client.call_tool("agentic_sim_workflow", {"goal": "hop"})
+    assert result.data["plan_and_result"] == "the client's own model"
+    assert result.data["sampling_used"] is True
+
+
+async def test_a_real_client_without_a_model_gets_ollama(ollama):
+    async with Client(server.mcp) as client:
+        result = await client.call_tool("agentic_sim_workflow", {"goal": "hop"})
+    assert result.data["plan_and_result"] == "from ollama"
+    assert result.data["sampling_used"] is False

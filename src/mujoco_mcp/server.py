@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 import mcp.types as mcp_types
 from fastmcp import Context, FastMCP
+from mcp.shared.exceptions import NoBackChannelError
 
 from .model_fetch import ModelFetchError, fetch_model
 from .responses import error_response, ok_response
@@ -522,31 +523,53 @@ def _ollama_generate(prompt: str) -> str:
     return resp.json().get("response", "")
 
 
-async def _client_sample(ctx: Any, prompt: str) -> str:
-    """Ask the client's model. Sampling is deprecated in MCP (SEP-2577) and FastMCP 4 has no
-    ``ctx.sample``; clients that still offer it are asked through the session."""
+def _sampling_request(prompt: str) -> mcp_types.CreateMessageRequest:
+    message = mcp_types.SamplingMessage(
+        role="user", content=mcp_types.TextContent(type="text", text=prompt)
+    )
+    return mcp_types.CreateMessageRequest(
+        params=mcp_types.CreateMessageRequestParams(messages=[message], max_tokens=2000)
+    )
+
+
+async def _client_sample(ctx: Any, prompt: str) -> str | mcp_types.InputRequiredResult:
+    """Ask the client's model. FastMCP 4 has no ``ctx.sample`` (sampling is deprecated, SEP-2577).
+
+    A connection on an older protocol is asked through the session. The 2026-07-28 protocol has
+    no back-channel (SEP-2322): there the question is returned as an input request, the client
+    calls the tool again with the answer, and the answer is read from ``ctx.input_responses``.
+    """
+    answered = (getattr(ctx, "input_responses", None) or {}).get("llm")
+    if answered is not None:
+        text = getattr(getattr(answered, "content", None), "text", None)
+        if not text:
+            raise LlmUnavailable("the client returned no text")
+        return text
     session = ctx.session
     wanted = mcp_types.ClientCapabilities(sampling=mcp_types.SamplingCapability())
     if not session.check_client_capability(wanted):
         raise LlmUnavailable("the client does not offer sampling")
-    message = mcp_types.SamplingMessage(
-        role="user", content=mcp_types.TextContent(type="text", text=prompt)
-    )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        result = await session.create_message([message], max_tokens=2000)
+    request = _sampling_request(prompt)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = await session.create_message(request.params.messages, max_tokens=2000)
+    except NoBackChannelError:
+        return mcp_types.InputRequiredResult(input_requests={"llm": request})
     text = getattr(result.content, "text", None)
     if not text:
         raise LlmUnavailable("the client returned no text")
     return text
 
 
-async def _ask_llm(ctx: Any, prompt: str) -> tuple[str, bool]:
-    """(answer, came from the client's model). Local Ollama answers when the client cannot."""
+async def _ask_llm(ctx: Any, prompt: str) -> tuple[str, bool] | mcp_types.InputRequiredResult:
+    """(answer, came from the client's model), or the question for the client to answer and
+    send back. Local Ollama answers when the client cannot."""
     client_error = "no client session"
     if ctx is not None:
         try:
-            return await _client_sample(ctx, prompt), True
+            answer = await _client_sample(ctx, prompt)
+            return answer if isinstance(answer, mcp_types.InputRequiredResult) else (answer, True)
         except Exception as e:  # noqa: BLE001 - any client failure means: use the local model
             client_error = str(e)
     try:
@@ -570,7 +593,7 @@ def _extract_json_array(text: str) -> list:
 
 
 @mcp.tool(annotations=_MUTATING)
-async def agentic_sim_workflow(goal: str, ctx: Context) -> dict:
+async def agentic_sim_workflow(goal: str, ctx: Context) -> dict | mcp_types.InputRequiredResult:
     """Execute an autonomous multi-step simulation workflow using the host LLM.
 
     The LLM plans a sequence of tool calls (start_sim, get_state, apply_control,
@@ -608,9 +631,12 @@ Plan and execute the steps. Show your reasoning before each tool call.
 After completion, summarize what happened and any observations."""
 
     try:
-        text, sampled = await _ask_llm(ctx, prompt)
+        asked = await _ask_llm(ctx, prompt)
     except LlmUnavailable as e:
         return {"success": False, "message": f"LLM unavailable: {e}"}
+    if isinstance(asked, mcp_types.InputRequiredResult):
+        return asked
+    text, sampled = asked
     return {
         "success": True,
         "message": "Workflow completed." if sampled else "Workflow completed (Ollama).",
@@ -620,7 +646,9 @@ After completion, summarize what happened and any observations."""
 
 
 @mcp.tool(annotations=_MUTATING)
-async def natural_language_control(prompt: str, job_id: str, ctx: Context) -> dict:
+async def natural_language_control(
+    prompt: str, job_id: str, ctx: Context
+) -> dict | mcp_types.InputRequiredResult:
     """Convert a natural language command to actuator control values for a running sim.
 
     Reads the job's metadata.json for actuator names and state.json for current
@@ -653,9 +681,12 @@ If an actuator is not relevant, omit it (it keeps its current value).
 Example: {{"hip_joint": 0.5, "knee_joint": -0.3}}"""
 
     try:
-        text, sampling_used = await _ask_llm(ctx, nl_prompt)
+        asked = await _ask_llm(ctx, nl_prompt)
     except LlmUnavailable as e:
         return {"success": False, "message": f"LLM unavailable: {e}"}
+    if isinstance(asked, mcp_types.InputRequiredResult):
+        return asked
+    text, sampling_used = asked
 
     ctrl = _extract_json(text)
     if not ctrl:
@@ -677,7 +708,7 @@ Example: {{"hip_joint": 0.5, "knee_joint": -0.3}}"""
 
 
 @mcp.tool(annotations=_READ_ONLY)
-async def analyze_sim_state(job_id: str, ctx: Context) -> dict:
+async def analyze_sim_state(job_id: str, ctx: Context) -> dict | mcp_types.InputRequiredResult:
     """Read the current sim state and produce a natural-language analysis of what the robot is doing.
 
     Analyzes joint positions, velocities, contacts, and sensor readings to
@@ -713,9 +744,12 @@ Describe in plain English:
 4. Any anomalies or interesting observations?"""
 
     try:
-        text, sampled = await _ask_llm(ctx, analyze_prompt)
+        asked = await _ask_llm(ctx, analyze_prompt)
     except LlmUnavailable as e:
         return {"success": False, "message": f"LLM unavailable: {e}"}
+    if isinstance(asked, mcp_types.InputRequiredResult):
+        return asked
+    text, sampled = asked
     return {
         "success": True,
         "message": "State analyzed." if sampled else "State analyzed (Ollama).",
@@ -725,7 +759,7 @@ Describe in plain English:
 
 
 @mcp.tool(annotations=_READ_ONLY)
-async def analyze_sim_logs(job_id: str, ctx: Context) -> dict:
+async def analyze_sim_logs(job_id: str, ctx: Context) -> dict | mcp_types.InputRequiredResult:
     """Read the sim stderr log and ask the LLM for root-cause analysis.
 
     Checks for error.txt and reads stderr from the process if still tracked.
@@ -775,9 +809,12 @@ Provide:
 3. Specific suggestions to fix or improve"""
 
     try:
-        text, sampled = await _ask_llm(ctx, log_prompt)
+        asked = await _ask_llm(ctx, log_prompt)
     except LlmUnavailable as e:
         return {"success": False, "message": f"LLM unavailable: {e}"}
+    if isinstance(asked, mcp_types.InputRequiredResult):
+        return asked
+    text, sampled = asked
     return {
         "success": True,
         "message": "Logs analyzed." if sampled else "Logs analyzed (Ollama).",
@@ -787,7 +824,7 @@ Provide:
 
 
 @mcp.tool(annotations=_MUTATING)
-async def discover_model(description: str, ctx: Context) -> dict:
+async def discover_model(description: str, ctx: Context) -> dict | mcp_types.InputRequiredResult:
     """Search for and download a MuJoCo MJCF/XML model from GitHub given a natural-language description.
 
     The LLM generates candidate GitHub raw URLs based on known open-source robot
@@ -809,9 +846,12 @@ Return ONLY a JSON array of URLs, nothing else.
 Example: ["https://raw.githubusercontent.com/unitreerobotics/unitree_mujoco/main/data/h1.xml"]"""
 
     try:
-        text, _ = await _ask_llm(ctx, prompt)
+        asked = await _ask_llm(ctx, prompt)
     except LlmUnavailable:
         return {"success": False, "message": "LLM unavailable for model discovery."}
+    if isinstance(asked, mcp_types.InputRequiredResult):
+        return asked
+    text, _ = asked
     urls = _extract_json_array(text)
 
     if not urls:
