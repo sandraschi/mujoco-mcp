@@ -10,8 +10,8 @@
 | `ruff check src/ web_sota/backend/` | ✅ 0 errors |
 | `ruff format --check` | ✅ clean |
 | `tsc --noEmit` | ✅ 0 errors |
-| `uv run pytest tests/ -q` | ✅ 108 pass on MuJoCo 4.2.0 (Linux, 2026-12-20; not yet re-run on Windows) |
-| `bun test tests` (web_sota) | ✅ 8 pass (viewer frame conversion and geometry) |
+| `uv run pytest tests/ -q` | ✅ 156 pass on MuJoCo 4.2.0 and FastMCP 4.2 (Linux, 2026-12-20; Windows runs in CI) |
+| `bun test tests` (web_sota) | ✅ 23 pass (viewer frame conversion, geometry, asset decoding) |
 | `bun run build` (Vite) | ✅ built, CSS 24.3 kB (Tailwind active) |
 | `bunx @biomejs/biome check src/` | ✅ clean |
 
@@ -62,8 +62,6 @@
 
 | Issue | Severity | Notes |
 |-------|----------|-------|
-| `stop_sim` after a backend restart | Medium | Jobs are tracked in memory; a restarted server cannot stop runners it did not start (drop `stop.signal` in the job folder) |
-| Deep links (`/viewer`) 404 | Low | The backend serves the built webapp without an SPA fallback |
-| URDF with relative meshes | Low | Only self-contained URDFs (or ones with an absolute meshdir) load; mesh references in URDF are not followed |
-| RL rewards are generic | Low | `upright` / `forward` / `still` are baselines, not tuned per-robot task rewards |
-| Viewer draws no hfield/flex geoms and no textures | Low | Primitives and meshes only, flat colours |
+| RL tasks for Go2 and H1 are basic | Low | Forward speed, alive bonus, control cost and fall detection; trained only for a few thousand steps here, no tuned gait. Models outside the seeded set fall back to generic rewards |
+| Viewer textures are partial | Low | Drawn on planes and on meshes with texture coordinates; not on primitives, no cube maps, no flex or skin geoms |
+| Fleet pin | Low | FastMCP is `>=4.2,<5` here while the fleet rule says `<4` |

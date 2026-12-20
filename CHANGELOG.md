@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Follow-up pass (2026-12-20)
+- **Jobs survive a backend restart**: `list_jobs` and `stop_sim` find runners by job folder
+  (a job whose `state.json` is fresh counts as running), not only the in-memory table.
+- **Deep links**: the backend serves `index.html` for webapp routes such as `/viewer` (they
+  returned 404). `/mcp` without the trailing slash redirects to `/mcp/` (it returned 405).
+- **URDF mesh references are fetched** (`package://`, relative and http paths) into the model
+  folder and the staged URDF is pointed at them.
+- **Viewer assets**: `GET /api/simulations/{job}/assets` replaces `/meshes`. One binary file
+  (quantised vertices, served gzipped) carries meshes, height fields and textures; the Go2 went
+  from 16.4 MB of JSON to 1.5 MB on the wire. Height fields are drawn; textures are drawn on
+  planes and on meshes that carry texture coordinates. The camera ignores floors and bodies that
+  have fallen out of the scene.
+- **RL tasks**: `train_policy(reward="auto")` (new default) picks a per-robot task for the seeded
+  models: cartpole, hopper, walker2d, ant and humanoid follow the Gymnasium v5 reward and
+  termination definitions; `go2` and `h1` are basic forward-walking tasks (speed, alive bonus,
+  control cost, fall detection), not tuned gaits. Other models fall back to `upright`.
+- **Tool annotations reach clients**: they were passed under keys the protocol does not know
+  (`readonly`), so no tool ever carried a hint. Now `readOnlyHint` / `destructiveHint`.
+- **FastMCP `>=4.2,<5`** (was `>=3.4.4,<4`; MCP SDK 2.x). Separate commit; note the fleet rule
+  is still `<4`.
+- RobotCraft's 6 s Go2 trot was re-measured against the real-time runner on MuJoCo 4.2:
+  1.21 to 1.23 m, upright (tuned at 1.16 m on 3.9). No retune.
+
 ### MuJoCo 4.x and defect pass (2026-12-20)
 - **MuJoCo `>=4.2,<5`** (was `>=3.2`, locked 3.9.0). Suite and live runs verified on 4.2.0.
 - **Depot holds whole models**: `load_model`, the REST model routes, `discover_model` and
@@ -19,7 +42,6 @@
 - **3D viewer**: MuJoCo's Z-up frame and (w, x, y, z) quaternions are converted (models lay on
   their side); real geoms and meshes are drawn instead of one sphere per body; the camera frames
   the model. The viewer socket pushes state at up to 30 Hz (it waited up to 5 s per update).
-  New `GET /api/simulations/{job}/meshes`.
 - **`train_policy` runs in the background** and returns a job id; new `training_status` tool.
   Rewards `upright`, `forward`, `still` replace `qpos[0] - |qvel[0]|`; actions are scaled to
   each actuator's ctrlrange; episodes are truncated, not terminated, at the step limit.

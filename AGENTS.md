@@ -41,10 +41,10 @@ State machine reference implementation (SimState/SimJob pattern). Three.js 3D vi
 - State sync via JSON files (state.json, control.json, stop.signal)
 - Body positions/orientations now in state.json for 3D rendering
 - Recording trajectory: `record_trajectory` drops `record.signal`; the runner then writes `trajectory.meta.json` (model identity + `expected_start`) and APPENDS to `trajectory.jsonl` until the sim stops. Frame 0 is `expected_start`, so the binding is exact. `list_trajectories` returns an `integrity` block — check it before trusting a recording. Do not use `write_text()` for the append; it truncates the file to one frame.
-- RL training requires `uv sync --group rl` (huge install: torch). It runs in its own process (`rl_trainer.py`) and reports through `jobs/<id>/rl_status.json`; rewards (`upright`, `forward`, `still`) are generic baselines, not tuned task rewards
+- RL training requires `uv sync --group rl` (huge install: torch). It runs in its own process (`rl_trainer.py`) and reports through `jobs/<id>/rl_status.json`; `reward="auto"` picks a per-robot task for the seeded models (`TASKS` in `rl_trainer.py`), other models get the generic `upright` / `forward` / `still`
 - Depot: a model lives in `models/<name>/` under its original file names, with its includes and assets, and is compiled before it is registered (`model_fetch.py`). Never write a model to `models/<name>.xml` directly: Menagerie scenes include other files
 - The runner paces sim time to the wall clock (`--speed`, default 1.0; 0 = flat out) and writes `state.json` by temp file + rename. Population jobs run `--duration` sim seconds at speed 0 with their variant from `sweep.json`
-- 3D viewer: MuJoCo is Z-up with (w, x, y, z) quaternions; all conversion lives in `web_sota/src/lib/mj-scene.ts` (tested by `bun test tests`). Geoms come from `metadata.json`, mesh vertices from `GET /api/simulations/{job}/meshes`
+- 3D viewer: MuJoCo is Z-up with (w, x, y, z) quaternions; all conversion lives in `web_sota/src/lib/mj-scene.ts` (tested by `bun test tests`). Geoms come from `metadata.json`, meshes, height fields and textures from the binary `GET /api/simulations/{job}/assets` (`viewer_assets.py` writes it, `mj-assets.ts` reads it; `tests/fixtures/viewer_assets.bin` is shared by both test suites)
 - WebSocket endpoint is /ws/sim/{job_id}
 - Offscreen rendering requires mujoco.Renderer (EGL/OSMesa on headless Linux)
 - AI tools fall back to Ollama when ctx.sample unavailable

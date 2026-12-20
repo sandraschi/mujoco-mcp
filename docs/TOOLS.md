@@ -468,7 +468,7 @@ Returns each job's `status` (`running`, `completed`, `crashed`), its `params` an
 ## RL Tools
 
 Need `uv sync --group rl`. Observations are qpos + qvel; actions in [-1, 1] are scaled to each
-actuator's ctrlrange. Rewards are generic baselines, not tuned task rewards.
+actuator's ctrlrange. `auto` uses a per-robot task where one exists; the rest are generic baselines.
 
 ### train_policy
 
@@ -479,7 +479,7 @@ Starts training in its own process and returns at once.
 | model_name | str | Yes | Depot model (needs at least one actuator) |
 | algorithm | str | No | `PPO` (default) or `SAC` |
 | total_timesteps | int | No | Default 50000 |
-| reward | str | No | `upright` (centre-of-mass height, default), `forward` (centre-of-mass speed along +x), `still` (negative squared joint speed) |
+| reward | str | No | `auto` (default): the task for the model if it is one of the seeded robots, else `upright`. Tasks: `cartpole`, `hopper`, `walker2d`, `ant`, `humanoid` (Gymnasium v5 reward and termination), `go2`, `h1` (basic forward walking). A task is refused for a model it was not written for. Generic: `upright` (centre-of-mass height), `forward` (centre-of-mass speed along +x), `still` (negative squared joint speed) |
 
 ### training_status
 
