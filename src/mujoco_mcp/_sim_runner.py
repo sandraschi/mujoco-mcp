@@ -8,6 +8,11 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+try:  # imported as a package module (tests, tools)
+    from . import viewer_assets
+except ImportError:  # run as a script: this file's folder is on sys.path
+    import viewer_assets
+
 logger = logging.getLogger("mujoco_mcp.sim_runner")
 
 
@@ -104,8 +109,8 @@ def apply_sweep(model, sweep: dict) -> None:
 def geom_specs(model) -> list[dict]:
     """Visible geoms as primitives in their body frame, for the web 3D viewer.
 
-    Positions and quaternions are MuJoCo's own (Z up, quaternion w x y z). ``mesh`` is the mesh
-    id for mesh geoms; the vertices go to meshes.json (see mesh_specs).
+    Positions and quaternions are MuJoCo's own (Z up, quaternion w x y z). ``mesh``, ``hfield``
+    and ``tex`` are ids into the job's assets.bin (see viewer_assets), -1 when not used.
     """
     specs = []
     for i in range(model.ngeom):
@@ -126,22 +131,13 @@ def geom_specs(model) -> list[dict]:
                 "quat": model.geom_quat[i].tolist(),
                 "rgba": rgba,
                 "mesh": int(model.geom_dataid[i]) if gtype == "mesh" else -1,
+                "hfield": int(model.geom_dataid[i]) if gtype == "hfield" else -1,
+                "tex": viewer_assets.texture_of(model, i),
+                "texrepeat": model.mat_texrepeat[mat].tolist() if mat >= 0 else [1.0, 1.0],
+                "texuniform": bool(model.mat_texuniform[mat]) if mat >= 0 else False,
             }
         )
     return specs
-
-
-def mesh_specs(model, geoms: list[dict]) -> dict:
-    """Vertices and triangle indices of every mesh a visible geom uses, keyed by mesh id."""
-    meshes = {}
-    for mesh_id in sorted({g["mesh"] for g in geoms if g["mesh"] >= 0}):
-        v0, nv = int(model.mesh_vertadr[mesh_id]), int(model.mesh_vertnum[mesh_id])
-        f0, nf = int(model.mesh_faceadr[mesh_id]), int(model.mesh_facenum[mesh_id])
-        meshes[str(mesh_id)] = {
-            "vert": np.round(model.mesh_vert[v0 : v0 + nv], 5).ravel().tolist(),
-            "face": model.mesh_face[f0 : f0 + nf].ravel().tolist(),
-        }
-    return meshes
 
 
 def _state_dict(model, data, step: int, actuator_map: dict, sensor_map: dict) -> dict:
@@ -269,9 +265,9 @@ def main():
         body_parents.append(int(parent) if parent >= 0 else -1)
 
     geoms = geom_specs(model)
-    meshes = mesh_specs(model, geoms)
-    if meshes:
-        (job_dir / "meshes.json").write_text(json.dumps(meshes), encoding="utf-8")
+    assets = viewer_assets.encode(model, geoms)
+    if assets:
+        (job_dir / "assets.bin").write_bytes(assets)
 
     metadata = {
         "model_path": args.model_path,
@@ -279,7 +275,7 @@ def main():
         "speed": args.speed,
         "sweep": sweep,
         "geoms": geoms,
-        "has_meshes": bool(meshes),
+        "has_assets": bool(assets),
         "nq": model.nq,
         "nv": model.nv,
         "nu": model.nu,

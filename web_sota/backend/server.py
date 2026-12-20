@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from mujoco_mcp.server import VERSION, mcp, sim_status
@@ -200,18 +200,36 @@ async def api_simulation_state(job_id: str):
     return await asyncio.to_thread(get_state, job_id)
 
 
-@app.get("/api/simulations/{job_id}/meshes")
-async def api_simulation_meshes(job_id: str):
-    """Mesh vertices and faces of a job's model, for the 3D viewer."""
+@app.get("/api/simulations/{job_id}/assets")
+async def api_simulation_assets(job_id: str, request: Request):
+    """Meshes, height fields and textures of a job's model (binary, see viewer_assets.py).
+
+    Gzipped once per job for clients that accept it (only this route: compressing every
+    response would buffer the chat event streams).
+    """
+    import asyncio
+    import gzip
     import re
 
     from fastapi import HTTPException
     from fastapi.responses import FileResponse
 
-    path = _JOBS_DIR / job_id / "meshes.json"
+    path = _JOBS_DIR / job_id / "assets.bin"
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", job_id) or ".." in job_id or not path.is_file():
-        raise HTTPException(status_code=404, detail=f"No meshes for job '{job_id}'")
-    return FileResponse(path, media_type="application/json")
+        raise HTTPException(status_code=404, detail=f"No viewer assets for job '{job_id}'")
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        packed = path.with_name("assets.bin.gz")
+        if not packed.exists():
+            data = await asyncio.to_thread(lambda: gzip.compress(path.read_bytes(), 6))
+            tmp = packed.with_name(f"{packed.name}.{os.getpid()}.tmp")
+            tmp.write_bytes(data)
+            os.replace(tmp, packed)
+        return FileResponse(
+            packed,
+            media_type="application/octet-stream",
+            headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"},
+        )
+    return FileResponse(path, media_type="application/octet-stream")
 
 
 # Settings — session-scoped (backed by on-disk if needed later)

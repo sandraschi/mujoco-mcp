@@ -2,17 +2,18 @@ import * as THREE from "three";
 // @ts-expect-error
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls";
 
+import { type Assets, EMPTY_ASSETS } from "./mj-assets";
 import {
   applyState,
   buildModel,
   disposeModel,
-  type MeshData,
+  frameBox,
   type MjModelView,
   type SimMeta,
   type SimState,
 } from "./mj-scene";
 
-export type { MeshData, SimMeta, SimState };
+export type { Assets, SimMeta, SimState };
 
 export class SimRenderer {
   scene: THREE.Scene;
@@ -52,6 +53,10 @@ export class SimRenderer {
     const dir = new THREE.DirectionalLight(0xffffff, 1.5);
     dir.position.set(5, 10, 7);
     dir.castShadow = true;
+    // Without a bias, meshes shadow themselves in stripes.
+    dir.shadow.bias = -0.0005;
+    dir.shadow.normalBias = 0.02;
+    dir.shadow.mapSize.set(2048, 2048);
     this.scene.add(dir);
     const fill = new THREE.DirectionalLight(0x4488ff, 0.5);
     fill.position.set(-3, 2, -4);
@@ -83,10 +88,10 @@ export class SimRenderer {
     this.renderer.setSize(w, h);
   };
 
-  buildScene(meta: SimMeta, meshes: MeshData = {}) {
+  buildScene(meta: SimMeta, assets: Assets = EMPTY_ASSETS) {
     this.meta = meta;
     this._clearModel();
-    this.model = buildModel(meta, meshes);
+    this.model = buildModel(meta, assets);
     this.scene.add(this.model.root);
     // The model's own floor replaces the placeholder ground.
     this.ground.visible = !this.model.hasPlane;
@@ -102,11 +107,7 @@ export class SimRenderer {
   // Point the camera at the moving bodies (not the floor) the first time a state arrives.
   private _frame() {
     if (!this.model) return;
-    this.model.root.updateWorldMatrix(true, true);
-    const box = new THREE.Box3();
-    for (const body of this.model.bodies.slice(1)) {
-      for (const child of body.children) box.expandByObject(child);
-    }
+    const box = frameBox(this.model);
     if (box.isEmpty()) return;
     const center = box.getCenter(new THREE.Vector3());
     const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 0.2);

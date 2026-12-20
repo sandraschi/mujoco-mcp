@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { type MeshData, type SimMeta, SimRenderer, type SimState } from "../lib/sim-renderer";
+import { decodeAssets } from "../lib/mj-assets";
+import { type SimMeta, SimRenderer, type SimState } from "../lib/sim-renderer";
 
 export default function Viewer3D() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -60,12 +61,12 @@ export default function Viewer3D() {
           const meta = msg.data as SimMeta;
           if (meta.body_names) {
             renderer.buildScene(meta);
-            if (meta.has_meshes) {
-              // Mesh vertices are too large for the socket's first message; fetch them once.
-              fetch(`/api/simulations/${selectedJob}/meshes`)
-                .then((r) => (r.ok ? r.json() : {}))
-                .then((meshes: MeshData) => {
-                  if (rendererRef.current === renderer) renderer.buildScene(meta, meshes);
+            if (meta.has_assets) {
+              // Meshes, height fields and textures come once, as one binary file.
+              fetch(`/api/simulations/${selectedJob}/assets`)
+                .then((r) => (r.ok ? r.arrayBuffer() : new ArrayBuffer(0)))
+                .then((buffer) => {
+                  if (rendererRef.current === renderer) renderer.buildScene(meta, decodeAssets(buffer));
                 })
                 .catch(() => {});
             }

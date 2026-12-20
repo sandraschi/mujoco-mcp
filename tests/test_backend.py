@@ -64,36 +64,38 @@ class TestSettings:
 
 
 class TestSimulationAssets:
-    """The 3D viewer needs mesh vertices; they are too large for the websocket's first message."""
+    """The 3D viewer needs meshes, height fields and textures; too large for the websocket."""
 
-    def test_meshes_of_a_job_are_served(self, tmp_path, monkeypatch):
+    def test_assets_of_a_job_are_served(self, tmp_path, monkeypatch):
         import web_sota.backend.server as backend
 
         monkeypatch.setattr(backend, "_JOBS_DIR", tmp_path)
         (tmp_path / "abc123").mkdir()
-        (tmp_path / "abc123" / "meshes.json").write_text('{"0": {"vert": [0, 0, 0], "face": []}}')
+        (tmp_path / "abc123" / "assets.bin").write_bytes(b"MJA1" + bytes(2000))
 
-        resp = client.get("/api/simulations/abc123/meshes")
+        resp = client.get("/api/simulations/abc123/assets", headers={"accept-encoding": "gzip"})
 
         assert resp.status_code == 200
-        assert resp.json() == {"0": {"vert": [0, 0, 0], "face": []}}
+        assert resp.content == b"MJA1" + bytes(2000)
+        assert resp.headers["content-type"] == "application/octet-stream"
+        assert resp.headers.get("content-encoding") == "gzip"
 
-    def test_job_without_meshes_is_404(self, tmp_path, monkeypatch):
+    def test_job_without_assets_is_404(self, tmp_path, monkeypatch):
         import web_sota.backend.server as backend
 
         monkeypatch.setattr(backend, "_JOBS_DIR", tmp_path)
 
-        assert client.get("/api/simulations/nope/meshes").status_code == 404
+        assert client.get("/api/simulations/nope/assets").status_code == 404
 
     def test_job_id_cannot_leave_the_jobs_folder(self, tmp_path, monkeypatch):
         import web_sota.backend.server as backend
 
         monkeypatch.setattr(backend, "_JOBS_DIR", tmp_path / "jobs")
         (tmp_path / "jobs").mkdir()
-        (tmp_path / "meshes.json").write_text("{}")
+        (tmp_path / "assets.bin").write_bytes(b"MJA1")
 
-        assert client.get("/api/simulations/..%2F/meshes").status_code == 404
-        assert client.get("/api/simulations/../meshes").status_code in (404, 405)
+        assert client.get("/api/simulations/..%2F/assets").status_code == 404
+        assert client.get("/api/simulations/../assets").status_code in (404, 405)
 
 
 class TestSimStream:
