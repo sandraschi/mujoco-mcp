@@ -506,6 +506,14 @@ async def llm_chat(body: dict):
         return {"error": str(e)}
 
 
+@app.api_route("/mcp", methods=["GET", "POST", "DELETE"], include_in_schema=False)
+async def mcp_without_slash():
+    """Clients configured with ".../mcp" reach the mount at ".../mcp/" (307 keeps the method)."""
+    from fastapi.responses import RedirectResponse
+
+    return RedirectResponse("/mcp/", status_code=307)
+
+
 # Mount MCP HTTP (single shared instance — lifespan is wired above)
 app.mount("/mcp", _mcp_app)
 

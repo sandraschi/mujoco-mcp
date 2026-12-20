@@ -172,3 +172,13 @@ class TestSpaFallback:
         assert spa.get("/assets/missing.js").status_code == 404
         assert spa.get("/api/nope").status_code == 404
         assert spa.get("/favicon.ico").status_code == 404
+
+
+class TestMcpEndpoint:
+    """MCP clients are usually configured with ".../mcp"; only ".../mcp/" was answered (405)."""
+
+    def test_mcp_without_trailing_slash_redirects_keeping_the_method(self):
+        resp = client.post("/mcp", json={}, follow_redirects=False)
+
+        assert resp.status_code == 307
+        assert resp.headers["location"].endswith("/mcp/")
