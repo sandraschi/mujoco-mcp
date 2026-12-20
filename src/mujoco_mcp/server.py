@@ -564,18 +564,26 @@ async def _client_sample(ctx: Any, prompt: str) -> str | mcp_types.InputRequired
 
 async def _ask_llm(ctx: Any, prompt: str) -> tuple[str, bool] | mcp_types.InputRequiredResult:
     """(answer, came from the client's model), or the question for the client to answer and
-    send back. Local Ollama answers when the client cannot."""
-    client_error = "no client session"
-    if ctx is not None:
-        try:
-            answer = await _client_sample(ctx, prompt)
-            return answer if isinstance(answer, mcp_types.InputRequiredResult) else (answer, True)
-        except Exception as e:  # noqa: BLE001 - any client failure means: use the local model
-            client_error = str(e)
+    send back.
+
+    Local Ollama answers first: it works with every client. The client's model is borrowed only
+    when Ollama is down, because a client may offer sampling and still never answer an input
+    request (Claude Desktop did not when probed on 2026-08-02).
+    """
+    if ctx is not None and (getattr(ctx, "input_responses", None) or {}).get("llm") is not None:
+        answer = await _client_sample(ctx, prompt)  # second round: the client answered
+        return answer if isinstance(answer, mcp_types.InputRequiredResult) else (answer, True)
     try:
         return await asyncio.to_thread(_ollama_generate, prompt), False
+    except Exception as e:  # noqa: BLE001 - any Ollama failure means: try the client's model
+        ollama_error = str(e)
+    if ctx is None:
+        raise LlmUnavailable(f"Ollama: {ollama_error}; no client session")
+    try:
+        answer = await _client_sample(ctx, prompt)
     except Exception as e:  # noqa: BLE001 - reported to the caller as one failure
-        raise LlmUnavailable(f"client sampling: {client_error}; Ollama: {e}") from e
+        raise LlmUnavailable(f"Ollama: {ollama_error}; client sampling: {e}") from e
+    return answer if isinstance(answer, mcp_types.InputRequiredResult) else (answer, True)
 
 
 def _extract_json_array(text: str) -> list:

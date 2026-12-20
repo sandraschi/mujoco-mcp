@@ -48,7 +48,7 @@ Open theDashboard at `http://127.0.0.1:11047` → **MuJoCo** (engine deep dive) 
 | Layer | Tech | Why |
 |-------|------|-----|
 | **Physics** | MuJoCo `>=4.2,<5` (C, autodiff) | Soft contact, elliptic cone, built-in derivatives — 10–50× realtime on one CPU |
-| **MCP** | FastMCP `>=4.2,<5` (Python) | `@mcp.tool(annotations=)` + `@mcp.resource` + `@mcp.prompt` + client sampling where still offered, else Ollama + Prefab cards |
+| **MCP** | FastMCP `>=4.2,<5` (Python) | `@mcp.tool(annotations=)` + `@mcp.resource` + `@mcp.prompt` + local Ollama for the AI tools (client model as fallback) + Prefab cards |
 | **Backend** | FastAPI + Uvicorn on `web_sota.backend.server:app` | REST `/api/*` + MCP streamable HTTP `/mcp` + WebSocket `/ws/sim/{job}` + CORS for Tauri/Tailscale |
 | **IPC** | `_sim_runner.py` subprocess + JSON files (`state.json`, `control.json`, `metadata.json`) | Crash isolation — a bad MJCF cannot kill the MCP server |
 | **Webapp** | React 19 + Vite 6 + Tailwind 4 + Zustand 5 + Three.js 0.185 + OrbitControls | Dark Slate-950, Lucide not emoji, `store/llm.ts` LLM global, `lib/use-zoom` Tauri zoom |
@@ -193,7 +193,7 @@ All 21 tools are annotated with READ_ONLY or MUTATING for agent safety.
 ### AI Tools (5)
 | Tool | Annotation | Description |
 |------|-----------|-------------|
-| `agentic_sim_workflow` | MUTATING | Multi-step simulation workflow via LLM sampling |
+| `agentic_sim_workflow` | MUTATING | Plan a multi-step simulation workflow with an LLM (text plan, not executed) |
 | `natural_language_control` | MUTATING | Control the sim via natural language ("raise the arm 30 degrees") |
 | `analyze_sim_state` | READ_ONLY | State vector analysis — contact forces, energy, stability metrics |
 | `analyze_sim_logs` | READ_ONLY | Parse sim logs for timestep warnings, solver failures |

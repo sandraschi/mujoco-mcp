@@ -21,10 +21,10 @@
 - **Tool annotations reach clients**: they were passed under keys the protocol does not know
   (`readonly`), so no tool ever carried a hint. Now `readOnlyHint` / `destructiveHint`.
 - **FastMCP `>=4.2,<5`** (was `>=3.4.4,<4`; MCP SDK 2.x). FastMCP 4 removed `ctx.sample`
-  (MCP deprecated sampling, SEP-2577), so the five AI tools now go through one helper: a client
-  that offers sampling is asked (through the session on an older protocol, through an
-  `InputRequiredResult` round trip on 2026-07-28), every other client gets the local Ollama
-  model. Before this fix the bump made them fall to Ollama on a swallowed
+  (MCP deprecated sampling, SEP-2577), so the five AI tools now go through one helper: local
+  Ollama answers first, and only when it is down is the client's model borrowed (through the
+  session on an older protocol, through an `InputRequiredResult` round trip on 2026-07-28).
+  Before this fix the bump made them fall to Ollama on a swallowed
   `AttributeError`.
 - RobotCraft's 6 s Go2 trot was re-measured against the real-time runner on MuJoCo 4.2:
   1.21 to 1.23 m, upright (tuned at 1.16 m on 3.9). No retune.

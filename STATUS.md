@@ -10,7 +10,7 @@
 | `ruff check src/ web_sota/backend/` | ✅ 0 errors |
 | `ruff format --check` | ✅ clean |
 | `tsc --noEmit` | ✅ 0 errors |
-| `uv run pytest tests/ -q` | ✅ 166 pass on MuJoCo 4.2.0 and FastMCP 4.2 (Linux, 2026-12-20; Windows runs in CI) |
+| `uv run pytest tests/ -q` | ✅ 167 pass on MuJoCo 4.2.0 and FastMCP 4.2 (Linux, 2026-12-20; Windows runs in CI) |
 | `bun test tests` (web_sota) | ✅ 23 pass (viewer frame conversion, geometry, asset decoding) |
 | `bun run build` (Vite) | ✅ built, CSS 24.3 kB (Tailwind active) |
 | `bunx @biomejs/biome check src/` | ✅ clean |
@@ -64,4 +64,4 @@
 |-------|----------|-------|
 | RL tasks for Go2 and H1 are basic | Low | Forward speed, alive bonus, control cost and fall detection; trained only for a few thousand steps here, no tuned gait. Models outside the seeded set fall back to generic rewards |
 | Viewer textures are partial | Low | Drawn on planes and on meshes with texture coordinates; not on primitives, no cube maps, no flex or skin geoms |
-| AI tools depend on deprecated sampling or Ollama | Low | MCP deprecated sampling (SEP-2577, removable from 2027-07-28). A client that offers it is asked (both protocol eras, tested with the FastMCP client and a raw 2025-06-18 client; not tested against Claude Desktop, Cursor or OpenCode); everyone else needs Ollama on 127.0.0.1:11434. `agentic_sim_workflow` returns a plan as text, it does not run tools |
+| AI tools need Ollama or a lending client | Low | Local Ollama (127.0.0.1:11434) answers first. With Ollama down, a client that offers sampling is asked (both protocol eras; tested with the FastMCP 4 client and a raw 2025-06-18 client, not against Claude Desktop, Cursor or OpenCode, and Claude Desktop ignored round-trip requests when probed 2026-08-02). `agentic_sim_workflow` returns a plan as text, it does not run tools |

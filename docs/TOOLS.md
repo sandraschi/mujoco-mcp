@@ -236,7 +236,7 @@ await export_frame(job_id="a1b2c3d4")
 
 ### agentic_sim_workflow
 
-**Description:** Asks a language model to plan a multi-step simulation workflow and returns the plan as text (it does not call the tools itself). The model is the client's own when the client offers sampling (on the 2026-07-28 protocol the tool first returns an input request and the client calls it again with the answer); otherwise the local Ollama model. The same applies to the other AI tools.
+**Description:** Asks a language model to plan a multi-step simulation workflow and returns the plan as text (it does not call the tools itself). The local Ollama model answers; if Ollama is not running and the client offers sampling, the client's model is asked instead (on the 2026-07-28 protocol the tool first returns an input request and the client calls it again with the answer). The same applies to the other AI tools; `sampling_used` / `source` say which model answered.
 
 **Inputs:**
 | Parameter | Type | Required | Description |

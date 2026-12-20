@@ -47,7 +47,7 @@ State machine reference implementation (SimState/SimJob pattern). Three.js 3D vi
 - 3D viewer: MuJoCo is Z-up with (w, x, y, z) quaternions; all conversion lives in `web_sota/src/lib/mj-scene.ts` (tested by `bun test tests`). Geoms come from `metadata.json`, meshes, height fields and textures from the binary `GET /api/simulations/{job}/assets` (`viewer_assets.py` writes it, `mj-assets.ts` reads it; `tests/fixtures/viewer_assets.bin` is shared by both test suites)
 - WebSocket endpoint is /ws/sim/{job_id}
 - Offscreen rendering requires mujoco.Renderer (EGL/OSMesa on headless Linux)
-- AI tools go through `_ask_llm` in `server.py`: FastMCP 4 has no `ctx.sample` (MCP deprecated sampling, SEP-2577). A client that offers sampling is asked through the session on a pre-2026-07-28 connection, and through `InputRequiredResult` / `ctx.input_responses` on a current one (the tool runs twice, so keep everything before `_ask_llm` free of side effects); otherwise local Ollama
+- AI tools go through `_ask_llm` in `server.py` (FastMCP 4 has no `ctx.sample`; MCP deprecated sampling, SEP-2577). Local Ollama answers first. Only when Ollama is down is the client's model borrowed: `ctx.session.create_message` on a pre-2026-07-28 connection, `InputRequiredResult` / `ctx.input_responses` on a current one (the tool then runs twice, so keep everything before `_ask_llm` free of side effects)
 
 
 ## Fleet rules: line endings and branches
