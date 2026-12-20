@@ -18,6 +18,7 @@ from fastmcp import Context, FastMCP
 
 from .model_fetch import ModelFetchError, fetch_model
 from .responses import error_response, ok_response
+from .rl_trainer import REWARD_CHOICES, resolve_reward
 from .state_machine import (
     SimJob,
     SimState,
@@ -1221,7 +1222,6 @@ def population_results(job_ids: list) -> dict:
 # ---------------------------------------------------------------------------
 
 
-_RL_REWARDS = ("upright", "forward", "still")
 _RL_ALGORITHMS = ("PPO", "SAC")
 
 
@@ -1240,7 +1240,7 @@ def train_policy(
     model_name: str,
     algorithm: str = "PPO",
     total_timesteps: int = 50000,
-    reward: str = "upright",
+    reward: str = "auto",
 ) -> dict:
     """Start RL training (stable-baselines3) on a depot model as a background job.
 
@@ -1248,11 +1248,13 @@ def train_policy(
     saved policy. Requires `uv sync --group rl`.
 
     Observations are qpos + qvel; actions in [-1, 1] are scaled to each actuator's ctrlrange.
-    Rewards are generic baselines, not tuned task rewards:
-    - "upright": height of the model's centre of mass (stand up, swing up, balance)
-    - "forward": speed of the centre of mass along +x (locomotion)
-    - "still":   negative squared joint speed (hold position)
-    Each pays a small control-effort cost.
+    reward:
+    - "auto" (default): the task for a recognised robot, else "upright". The result says which.
+    - tasks "cartpole", "hopper", "walker2d", "ant", "humanoid" (Gymnasium's definitions) and
+      "go2", "h1" (basic: forward speed + staying up - effort). The episode ends when the
+      robot falls. A task is refused on a model it was not written for.
+    - generic, for any model: "upright" (centre-of-mass height), "forward" (centre-of-mass
+      speed along +x), "still" (negative squared joint speed).
 
     ## Return Format
     {"success": bool, "job_id": str, "state": "running", "algorithm": str, "reward": str, "total_timesteps": int, "error": str|None}
@@ -1270,11 +1272,15 @@ def train_policy(
             "success": False,
             "error": f"Unknown algorithm '{algorithm}'. Supported: {list(_RL_ALGORITHMS)}",
         }
-    if reward not in _RL_REWARDS:
+    if reward not in REWARD_CHOICES:
         return {
             "success": False,
-            "error": f"Unknown reward '{reward}'. Supported: {list(_RL_REWARDS)}",
+            "error": f"Unknown reward '{reward}'. Supported: {list(REWARD_CHOICES)}",
         }
+    try:
+        reward = resolve_reward(reward, depot[model_name]["path"])
+    except ValueError as e:
+        return {"success": False, "error": str(e)}
     missing = _rl_extras_missing()
     if missing:
         return {

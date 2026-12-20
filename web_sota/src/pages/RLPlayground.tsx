@@ -5,7 +5,7 @@ export default function RLPlayground() {
   const [selectedModel, setSelectedModel] = useState("");
   const [algorithm, setAlgorithm] = useState("PPO");
   const [timesteps, setTimesteps] = useState(50000);
-  const [reward, setReward] = useState("upright");
+  const [reward, setReward] = useState("auto");
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState("");
@@ -112,9 +112,19 @@ export default function RLPlayground() {
               onChange={(e) => setReward(e.target.value)}
               data-testid="rl-reward"
             >
-              <option value="upright">upright (centre-of-mass height)</option>
-              <option value="forward">forward (centre-of-mass speed +x)</option>
-              <option value="still">still (hold position)</option>
+              <option value="auto">auto (robot task if known, else upright)</option>
+              <optgroup label="Generic, any model">
+                <option value="upright">upright (centre-of-mass height)</option>
+                <option value="forward">forward (centre-of-mass speed +x)</option>
+                <option value="still">still (hold position)</option>
+              </optgroup>
+              <optgroup label="Robot tasks (end when it falls)">
+                {["cartpole", "hopper", "walker2d", "ant", "humanoid", "go2", "h1"].map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </div>
           <div>

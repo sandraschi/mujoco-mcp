@@ -11,7 +11,7 @@ import numpy as np
 try:  # imported as a package module (tests, tools)
     from . import viewer_assets
 except ImportError:  # run as a script: this file's folder is on sys.path
-    import viewer_assets
+    import viewer_assets  # pyright: ignore[reportMissingImports]
 
 logger = logging.getLogger("mujoco_mcp.sim_runner")
 

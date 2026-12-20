@@ -3,13 +3,17 @@
 Runs as its own process (``python rl_trainer.py --model-path ... --job-dir ...``) and reports
 through ``<job_dir>/rl_status.json``, so the MCP tool that starts it returns at once.
 
-Rewards are generic by construction; they are honest baselines, not tuned task rewards:
+Two kinds of reward:
 
-- ``upright``: height of the whole model's centre of mass (stand up, swing up, balance)
-- ``forward``: speed of the centre of mass along +x (locomotion)
-- ``still``:   negative squared joint speed (hold position)
+- Generic, for any model: ``upright`` (height of the centre of mass), ``forward`` (its speed
+  along +x), ``still`` (negative squared joint speed), each minus a small control cost. They
+  never end an episode early.
+- Tasks, for the seeded robots (see TASKS): forward speed of the root, a bonus while the robot
+  is "healthy" (root height, pitch or uprightness in range), minus control effort; the episode
+  ends when it falls. cartpole, hopper, walker2d, ant and humanoid use Gymnasium's v5
+  definitions. go2 and h1 are basic locomotion tasks of the same shape, not tuned gaits.
 
-Each also pays a small cost for control effort.
+``auto`` picks the task for a recognised model and ``upright`` otherwise.
 """
 
 from __future__ import annotations
@@ -19,9 +23,124 @@ import json
 import os
 import sys
 import time
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from math import inf
 from pathlib import Path
 
 REWARDS = ("upright", "forward", "still")
+
+
+@dataclass(frozen=True)
+class Task:
+    """Reward weights and the "has it fallen" test for one robot."""
+
+    forward: float = 0.0  # x speed of the root (qpos[0])
+    healthy: float = 0.0  # paid each step the robot is healthy
+    ctrl: float = 0.0  # x sum of squared actions (actions are in [-1, 1])
+    z_index: int | None = None  # qpos index of the root height
+    z_range: tuple[float, float] = (-inf, inf)
+    angle_index: int | None = None  # qpos index of a pitch/pole angle
+    angle_limit: float = inf
+    upright_min: float | None = None  # free-joint root: its z axis must point this far up
+    frame_skip: int = 5
+    noise: float = 0.005
+    keyframe: bool = False  # start from the model's first keyframe ("home")
+
+
+TASKS: dict[str, Task] = {
+    # Gymnasium v5 definitions
+    "cartpole": Task(healthy=1.0, angle_index=1, angle_limit=0.2, frame_skip=2, noise=0.01),
+    "hopper": Task(
+        1.0, 1.0, 1e-3, z_index=1, z_range=(0.7, inf), angle_index=2, angle_limit=0.2, frame_skip=4
+    ),
+    "walker2d": Task(
+        1.0, 1.0, 1e-3, z_index=1, z_range=(0.8, 2.0), angle_index=2, angle_limit=1.0, frame_skip=4
+    ),
+    "ant": Task(1.0, 1.0, 0.5, z_index=2, z_range=(0.2, 1.0), noise=0.1),
+    "humanoid": Task(1.25, 5.0, 0.1, z_index=2, z_range=(1.0, 2.0), noise=0.01),
+    # Same shape for the Menagerie Unitree robots; basic, not tuned gaits
+    "go2": Task(
+        1.0,
+        1.0,
+        0.01,
+        z_index=2,
+        z_range=(0.15, 0.6),
+        upright_min=0.5,
+        frame_skip=10,
+        noise=0.01,
+        keyframe=True,
+    ),
+    "h1": Task(
+        1.25,
+        5.0,
+        0.01,
+        z_index=2,
+        z_range=(0.6, 1.3),
+        upright_min=0.6,
+        frame_skip=10,
+        noise=0.01,
+        keyframe=True,
+    ),
+}
+
+# <mujoco model="..."> of the seeded files -> task
+MODEL_TASKS = {
+    "inverted pendulum": "cartpole",
+    "hopper": "hopper",
+    "walker2d": "walker2d",
+    "ant": "ant",
+    "humanoid": "humanoid",
+    "go2 scene": "go2",
+    "go2": "go2",
+    "h1 scene": "h1",
+    "h1": "h1",
+}
+REWARD_CHOICES = ("auto", *REWARDS, *TASKS)
+
+
+def task_for_model(xml_path: str) -> str | None:
+    """The task that fits a model file, recognised by its ``<mujoco model="...">`` name."""
+    try:
+        name = ET.parse(xml_path).getroot().get("model", "")
+    except (ET.ParseError, OSError):
+        return None
+    return MODEL_TASKS.get(name.strip().lower())
+
+
+def resolve_reward(reward: str, xml_path: str) -> str:
+    """Turn ``auto`` into a concrete reward and refuse a task meant for another robot."""
+    fitting = task_for_model(xml_path)
+    if reward == "auto":
+        return fitting or "upright"
+    if reward in TASKS and reward != fitting:
+        raise ValueError(
+            f"Task '{reward}' does not fit this model"
+            + (f" (it is recognised as '{fitting}')" if fitting else " (no task is known for it)")
+            + f". Use 'auto' or a generic reward: {', '.join(REWARDS)}"
+        )
+    if reward not in REWARD_CHOICES:
+        raise ValueError(f"Unknown reward {reward!r}. Supported: {', '.join(REWARD_CHOICES)}")
+    return reward
+
+
+def task_reward(task: Task, model, data, x_before: float, action, dt: float) -> tuple[float, bool]:
+    """(reward, healthy) for the step that moved the root from ``x_before``."""
+    import numpy as np
+
+    healthy = bool(np.all(np.isfinite(data.qpos)) and np.all(np.isfinite(data.qvel)))
+    if healthy and task.z_index is not None:
+        healthy = task.z_range[0] < float(data.qpos[task.z_index]) < task.z_range[1]
+    if healthy and task.angle_index is not None:
+        healthy = abs(float(data.qpos[task.angle_index])) <= task.angle_limit
+    if healthy and task.upright_min is not None:
+        _, qx, qy, _ = data.qpos[3:7]
+        healthy = 1.0 - 2.0 * float(qx * qx + qy * qy) > task.upright_min
+    forward = task.forward * (float(data.qpos[0]) - x_before) / dt if task.forward else 0.0
+    effort = task.ctrl * float(np.sum(np.square(action)))
+    return forward + (task.healthy if healthy else 0.0) - effort, healthy
+
+
 ALGORITHMS = ("PPO", "SAC")
 _CTRL_COST = 0.01
 
@@ -63,7 +182,10 @@ def step_reward(model, data, kind: str, com_before, dt: float | None = None) -> 
 
 
 def make_env(
-    xml_path: str, reward: str = "upright", frame_skip: int = 5, max_episode_steps: int = 1000
+    xml_path: str,
+    reward: str = "auto",
+    frame_skip: int | None = None,
+    max_episode_steps: int = 1000,
 ):
     """Gymnasium env around one MJCF: obs = qpos + qvel, actions in [-1, 1] per actuator."""
     import mujoco
@@ -71,8 +193,10 @@ def make_env(
     from gymnasium import Env
     from gymnasium.spaces import Box
 
-    if reward not in REWARDS:
-        raise ValueError(f"Unknown reward {reward!r}. Supported: {', '.join(REWARDS)}")
+    reward = resolve_reward(reward, xml_path)
+    task = TASKS.get(reward)
+    skip = frame_skip or (task.frame_skip if task else 5)
+    noise = task.noise if task else 0.01
 
     class MuJoCoEnv(Env):
         metadata = {"render_modes": []}  # noqa: RUF012 - gymnasium convention
@@ -93,27 +217,37 @@ def make_env(
 
         def reset(self, *, seed=None, options=None):
             super().reset(seed=seed)
-            mujoco.mj_resetData(self.model, self.data)
+            if task and task.keyframe and self.model.nkey:
+                mujoco.mj_resetDataKeyframe(self.model, self.data, 0)
+            else:
+                mujoco.mj_resetData(self.model, self.data)
             # Small random start so the policy does not overfit to one initial state.
-            self.data.qvel[:] = self.np_random.uniform(-0.01, 0.01, self.model.nv)
+            self.data.qvel[:] += self.np_random.uniform(-noise, noise, self.model.nv)
             mujoco.mj_forward(self.model, self.data)
             self._steps = 0
             return self._obs(), {}
 
         def step(self, action):
             com_before = self.data.subtree_com[0].copy()
+            x_before = float(self.data.qpos[0])
+            action = np.clip(np.asarray(action, dtype=float), -1.0, 1.0)
             self.data.ctrl[:] = scale_action(self.model, action)
-            for _ in range(frame_skip):
+            for _ in range(skip):
                 mujoco.mj_step(self.model, self.data)
             self._steps += 1
-            dt = frame_skip * self.model.opt.timestep
-            value = step_reward(self.model, self.data, reward, com_before, dt)
+            dt = skip * self.model.opt.timestep
+            truncated = self._steps >= max_episode_steps
+            if task:
+                value, healthy = task_reward(task, self.model, self.data, x_before, action, dt)
+                obs = self._obs() if np.all(np.isfinite(self.data.qpos)) else self._obs() * 0
+                return obs, value, not healthy, truncated and healthy, {"healthy": healthy}
             diverged = not (
                 np.all(np.isfinite(self.data.qpos)) and np.all(np.isfinite(self.data.qvel))
             )
             if diverged:
                 return self._obs() * 0, -10.0, True, False, {"diverged": True}
-            return self._obs(), value, False, self._steps >= max_episode_steps, {}
+            value = step_reward(self.model, self.data, reward, com_before, dt)
+            return self._obs(), value, False, truncated, {}
 
     return MuJoCoEnv()
 
@@ -144,7 +278,7 @@ def train_rl_policy(
     job_dir: str,
     total_timesteps: int = 50000,
     algorithm: str = "PPO",
-    reward: str = "upright",
+    reward: str = "auto",
 ) -> dict:
     """Train in this process and save ``<job_dir>/rl_logs/policy.zip``.
 
@@ -166,6 +300,7 @@ def train_rl_policy(
             return True
 
     algo = algorithm.upper()
+    reward = resolve_reward(reward, model_path)
     cls = {"PPO": PPO, "SAC": SAC}[algo]
     env = Monitor(make_env(model_path, reward=reward))
     model = cls("MlpPolicy", env, verbose=0)
@@ -191,7 +326,7 @@ def run_job(
     job_dir: str,
     total_timesteps: int,
     algorithm: str,
-    reward: str = "upright",
+    reward: str = "auto",
 ) -> int:
     """Train and record the outcome in rl_status.json. Returns the process exit code."""
     Path(job_dir).mkdir(parents=True, exist_ok=True)
@@ -217,7 +352,7 @@ def main() -> None:
     parser.add_argument("--job-dir", required=True)
     parser.add_argument("--timesteps", type=int, default=50000)
     parser.add_argument("--algorithm", default="PPO")
-    parser.add_argument("--reward", default="upright")
+    parser.add_argument("--reward", default="auto")
     args = parser.parse_args()
     sys.exit(run_job(args.model_path, args.job_dir, args.timesteps, args.algorithm, args.reward))
 
