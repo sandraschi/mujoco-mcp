@@ -14,6 +14,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import urljoin
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
 _REMOTE = ("http://", "https://")
@@ -74,9 +75,41 @@ def _references(xml_bytes: bytes, here: str) -> tuple[list[str], list[tuple[str,
     for tag in (*_ASSET_DIRS, "model"):
         for el in root.iter(tag):
             for attr, value in el.attrib.items():
-                if attr.startswith("file") and value:
+                # "file", and a cube texture's fileright/fileup/...; not a URDF mesh's "filename"
+                named = attr == "file" or (tag == "texture" and attr.startswith("file"))
+                if named and value:
                     assets.append((tag, value))
     return includes, assets, dirs
+
+
+def _urdf_meshes(xml_bytes: bytes) -> tuple[list[str], dict]:
+    """Mesh files a URDF names, and its embedded ``<mujoco><compiler>`` settings."""
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError:
+        return [], {}
+    if root.tag != "robot":
+        return [], {}
+    compiler = {}
+    for comp in root.iter("compiler"):
+        compiler.update(comp.attrib)
+    names = [el.get("filename", "") for el in root.iter("mesh") if el.get("filename")]
+    return list(dict.fromkeys(names)), compiler
+
+
+def _urdf_sources(filename: str, here: str) -> list[str]:
+    """Where a URDF mesh may live relative to the model folder, most likely first.
+
+    ``package://<pkg>/meshes/a.stl`` is relative to the package root, which is usually the
+    folder above ``urdf/``; plain paths are relative to the URDF or to the package root.
+    """
+    name = filename.replace("\\", "/")
+    if name.startswith("package://"):
+        name = name[len("package://") :].split("/", 1)[-1]
+    elif name.startswith("file://"):
+        name = name[len("file://") :]
+    name = name.lstrip("/")
+    return list(dict.fromkeys([posixpath.join(here, name), name, posixpath.join("..", name)]))
 
 
 def _xml_metadata(paths: list[Path]) -> dict:
@@ -124,11 +157,13 @@ def fetch_model(
 
     if uri.startswith(_REMOTE):
         base, _, main = uri.rpartition("/")
+        if "://" not in base:
+            raise ModelFetchError(f"Not a model URL: {uri}")
         get = http_get or _http_get
         remote = True
 
         def read(rel: str) -> bytes:
-            return get(f"{base}/{rel}")
+            return get(urljoin(f"{base}/", rel))
     else:
         src = Path(uri)
         if not src.is_file():
@@ -145,13 +180,14 @@ def fetch_model(
     try:
         files: dict[str, bytes] = {}
 
-        def pull(candidates: list[str], wanted: str) -> str:
+        def pull(candidates: list[str], wanted: str, save_as: str | None = None) -> str:
             last: Exception | None = None
-            for rel in candidates:
+            for source in candidates:
+                rel = save_as or source
                 if rel in files:
                     return rel
                 try:
-                    data = read(rel)
+                    data = read(source)
                 except Exception as e:  # noqa: BLE001 - try the next candidate location
                     last = e
                     continue
@@ -187,6 +223,37 @@ def fetch_model(
             if not remote and (_is_absolute(asset_dir) or _is_absolute(ref)):
                 continue  # a local model's absolute asset path stays valid where it is
             pull([_inside(posixpath.join(asset_dir, ref))], ref)
+
+        # URDF: mesh names are ROS paths (package://pkg/meshes/a.stl) that MuJoCo cannot open,
+        # and whether it strips them to a base name depends on version and compiler settings.
+        # Each mesh is saved under a unique base name and the staged URDF is pointed at it,
+        # which is valid either way. A mesh that cannot be found is left for the compiler to
+        # judge: visual meshes are discarded by default and need not exist.
+        urdf_meshes, urdf_compiler = _urdf_meshes(files[main])
+        mesh_dir = urdf_compiler.get("meshdir", urdf_compiler.get("assetdir", ""))
+        if urdf_meshes and not (not remote and _is_absolute(mesh_dir)):
+            text = files[main].decode("utf-8", errors="replace")
+            taken: set[str] = set()
+            for index, filename in enumerate(urdf_meshes):
+                sources = _urdf_sources(filename, "")
+                base_name = posixpath.basename(sources[1])
+                if base_name in taken:
+                    base_name = f"{index}_{base_name}"
+                try:
+                    pull(
+                        [posixpath.normpath(src) for src in sources],
+                        filename,
+                        save_as=_inside(posixpath.join(mesh_dir, base_name)),
+                    )
+                except ModelFetchError as e:
+                    if "outside" in str(e):
+                        raise
+                    continue
+                taken.add(base_name)
+                text = text.replace(f'filename="{filename}"', f'filename="{base_name}"')
+                text = text.replace(f"filename='{filename}'", f"filename='{base_name}'")
+            files[main] = text.encode("utf-8")
+            (stage / main).write_bytes(files[main])
 
         compiled = _compile(stage / main)
         metadata = compiled or _xml_metadata([stage / rel for rel in seen])

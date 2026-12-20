@@ -12,7 +12,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from mujoco_mcp.server import VERSION, mcp, sim_status
 from web_sota.backend.log_buffer import activity_log
@@ -492,10 +491,33 @@ async def llm_chat(body: dict):
 # Mount MCP HTTP (single shared instance — lifespan is wired above)
 app.mount("/mcp", _mcp_app)
 
+
+def mount_frontend(target: FastAPI, dist_dir: Path) -> None:
+    """Serve the built webapp, answering client-side routes (/viewer, ...) with the app shell.
+
+    A path that names a file is served as that file. Anything else that does not look like a
+    file or an API call gets index.html, so reloads and pasted deep links work.
+    """
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+
+    root = dist_dir.resolve()
+
+    @target.get("/{path:path}", include_in_schema=False)
+    async def frontend(path: str):
+        candidate = (root / path).resolve()
+        if path and candidate.is_file() and root in candidate.parents:
+            return FileResponse(candidate)
+        first = path.split("/", 1)[0]
+        if first in ("api", "mcp", "ws", "assets", "health") or "." in path.rsplit("/", 1)[-1]:
+            raise HTTPException(status_code=404, detail="Not found")
+        return FileResponse(root / "index.html")
+
+
 # Serve frontend static files (if dist exists)
 dist = Path(__file__).resolve().parent.parent / "dist"
 if dist.is_dir():
-    app.mount("/", StaticFiles(directory=str(dist), html=True), name="frontend")
+    mount_frontend(app, dist)
 
 
 def run_dev() -> None:

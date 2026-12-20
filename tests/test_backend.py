@@ -141,3 +141,32 @@ class TestSimStream:
         with client.websocket_connect("/ws/sim/abc123") as ws:
             kinds = [ws.receive_json()["type"] for _ in range(3)]
             assert kinds == ["meta", "state", "done"]
+
+
+class TestSpaFallback:
+    """Client-side routes must survive a reload or a pasted link (they returned 404)."""
+
+    def _app(self, tmp_path):
+        from fastapi import FastAPI
+
+        from web_sota.backend.server import mount_frontend
+
+        (tmp_path / "assets").mkdir()
+        (tmp_path / "index.html").write_text("<html>app shell</html>")
+        (tmp_path / "assets" / "app.js").write_text("console.log(1)")
+        spa = FastAPI()
+        mount_frontend(spa, tmp_path)
+        return TestClient(spa)
+
+    def test_deep_link_serves_the_app_shell(self, tmp_path):
+        resp = self._app(tmp_path).get("/viewer")
+        assert resp.status_code == 200 and "app shell" in resp.text
+
+    def test_real_files_are_still_served(self, tmp_path):
+        assert self._app(tmp_path).get("/assets/app.js").text == "console.log(1)"
+
+    def test_missing_asset_and_unknown_api_path_stay_404(self, tmp_path):
+        spa = self._app(tmp_path)
+        assert spa.get("/assets/missing.js").status_code == 404
+        assert spa.get("/api/nope").status_code == 404
+        assert spa.get("/favicon.ico").status_code == 404

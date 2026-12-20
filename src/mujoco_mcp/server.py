@@ -259,6 +259,44 @@ def start_sim(
     }
 
 
+# A live runner rewrites state.json every few steps; older than this and it is gone.
+_HEARTBEAT_SECONDS = 3.0
+
+
+def _disk_job_state(job_dir: Path) -> str:
+    """State of a job this process did not start, read from its folder."""
+    if (job_dir / "error.txt").exists():
+        return "crashed"
+    if (job_dir / "completed.txt").exists():
+        return "stopped"
+    state_path = job_dir / "state.json"
+    try:
+        age = time.time() - state_path.stat().st_mtime
+    except OSError:
+        return "dead"
+    return "running" if age < _HEARTBEAT_SECONDS else "dead"
+
+
+def _stop_orphan(job_id: str) -> dict:
+    """Stop a runner started by an earlier server process: it polls for stop.signal itself."""
+    job_dir = JOBS_DIR / job_id
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", job_id or "") or not job_dir.is_dir():
+        return {"success": False, "error": f"Job '{job_id}' not found"}
+    if _disk_job_state(job_dir) == "running":
+        (job_dir / "stop.signal").touch()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not (job_dir / "completed.txt").exists():
+            time.sleep(0.05)
+    state = _disk_job_state(job_dir)
+    return {
+        "success": state != "running",
+        "message": f"Job {job_id}: {state}.",
+        "job_id": job_id,
+        "state": state,
+        "error": "Runner did not stop within 5 s" if state == "running" else None,
+    }
+
+
 @mcp.tool(annotations=_MUTATING)
 def stop_sim(job_id: str) -> dict:
     """Stop a running simulation by job_id.
@@ -271,7 +309,7 @@ def stop_sim(job_id: str) -> dict:
     """
     job = _job_states.get(job_id)
     if not job:
-        return {"success": False, "error": f"Job '{job_id}' not found"}
+        return _stop_orphan(job_id)
 
     job_dir = JOBS_DIR / job_id
     (job_dir / "stop.signal").touch()
@@ -387,15 +425,24 @@ def list_jobs() -> dict:
             continue
         meta_path = job_dir / "metadata.json"
         if meta_path.exists():
-            meta = json.loads(meta_path.read_text())
-            model_name = Path(meta.get("model_path", "")).stem
-            completed.append(
-                {
-                    "job_id": job_dir.name,
-                    "model_name": model_name,
-                    "completed": (job_dir / "completed.txt").exists(),
-                }
+            # Started by an earlier server process (the job table is in memory).
+            try:
+                meta = json.loads(meta_path.read_text())
+            except (json.JSONDecodeError, OSError):
+                meta = {}
+            model_path = Path(meta.get("model_path", ""))
+            # Depot layout is models/<name>/<file>; older entries are models/<name>.xml.
+            model_name = (
+                model_path.parent.name if model_path.parent.parent == MODEL_DIR else model_path.stem
             )
+            state = _disk_job_state(job_dir)
+            entry = {
+                "job_id": job_dir.name,
+                "model_name": model_name,
+                "state": state,
+                "completed": (job_dir / "completed.txt").exists(),
+            }
+            (active if state == "running" else completed).append(entry)
 
     return {
         "success": True,

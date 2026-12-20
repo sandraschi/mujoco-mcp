@@ -180,3 +180,50 @@ def test_remote_model_may_not_point_at_absolute_local_paths(tmp_path):
 
     with pytest.raises(ModelFetchError, match="outside"):
         fetch_model(f"{BASE}/scene.xml", "bot", tmp_path, http_get=_remote(files))
+
+
+URDF = """<robot name="ubot">
+  <link name="base">
+    <inertial><mass value="1"/><inertia ixx="0.01" iyy="0.01" izz="0.01" ixy="0" ixz="0" iyz="0"/></inertial>
+    <collision><geometry><mesh filename="package://ubot_description/meshes/collision/tet.obj"/></geometry></collision>
+  </link>
+  <link name="arm">
+    <inertial><mass value="1"/><inertia ixx="0.01" iyy="0.01" izz="0.01" ixy="0" ixz="0" iyz="0"/></inertial>
+    <collision><geometry><mesh filename="meshes/collision/arm.obj"/></geometry></collision>
+  </link>
+  <joint name="shoulder" type="revolute">
+    <parent link="base"/><child link="arm"/><axis xyz="0 1 0"/>
+    <limit lower="-1" upper="1" effort="10" velocity="1"/>
+  </joint>
+</robot>
+"""
+URDF_BASE = "https://example.invalid/ubot_description"
+URDF_REMOTE = {
+    f"{URDF_BASE}/urdf/ubot.urdf": URDF.encode(),
+    f"{URDF_BASE}/meshes/collision/tet.obj": TET.encode(),
+    f"{URDF_BASE}/meshes/collision/arm.obj": TET.encode(),
+}
+
+
+def test_urdf_meshes_are_fetched_from_the_package_layout(tmp_path):
+    # ROS layout: <pkg>/urdf/x.urdf referring to package://<pkg>/meshes/... and to paths
+    # relative to the package root. MuJoCo looks for URDF meshes by base name beside the file.
+    result = fetch_model(
+        f"{URDF_BASE}/urdf/ubot.urdf", "ubot", tmp_path, http_get=_remote(URDF_REMOTE)
+    )
+
+    assert sorted(result["files"]) == ["arm.obj", "tet.obj", "ubot.urdf"]
+    model = mujoco.MjModel.from_xml_path(result["path"])
+    assert (model.nmesh, model.njnt) == (2, 1)
+
+
+def test_local_urdf_with_meshes_beside_it_loads(tmp_path):
+    src = tmp_path / "pkg"
+    (src / "meshes" / "collision").mkdir(parents=True)
+    (src / "ubot.urdf").write_text(URDF)
+    (src / "meshes" / "collision" / "tet.obj").write_text(TET)
+    (src / "meshes" / "collision" / "arm.obj").write_text(TET)
+
+    result = fetch_model(str(src / "ubot.urdf"), "ubot", tmp_path / "models")
+
+    assert mujoco.MjModel.from_xml_path(result["path"]).nmesh == 2
