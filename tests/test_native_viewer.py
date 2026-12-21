@@ -394,3 +394,47 @@ def test_the_tool_refuses_an_unknown_job(running_job):
 
     assert result["success"] is False
     assert "not found" in result["error"]
+
+
+# --- a request must arrive whole ----------------------------------------------------------------
+#
+# The signal file used to be created and then filled. A runner that looked in between took an
+# empty request, answered it, and the tool waited out its timeout for an answer to its own.
+
+
+def test_the_runner_leaves_a_request_that_has_no_text_yet(sim):
+    job_dir, model, data = sim
+    launch = FakeLauncher()
+    viewer = runner.NativeViewer(job_dir, model, data, launch=launch, display_ready=lambda: True)
+    (job_dir / "viewer_open.signal").write_text("")
+
+    viewer.poll()
+
+    assert launch.calls == []
+    assert not (job_dir / "viewer.json").exists()
+    assert (job_dir / "viewer_open.signal").exists()
+
+    (job_dir / "viewer_open.signal").write_text("abc")
+    viewer.poll()
+
+    assert _status(job_dir)["request"] == "abc"
+
+
+def test_the_tools_request_is_whole_the_moment_it_appears(running_job, monkeypatch):
+    """A slow disk: any file written in place stays empty for a while before its text lands."""
+    monkeypatch.setattr(srv, "NATIVE_VIEWER_TIMEOUT", 1.0)
+    write_text = Path.write_text
+
+    def slow_write_text(self, data, *args, **kwargs):
+        if self.name.startswith("viewer_") and self.suffix in (".signal", ".tmp"):
+            self.touch()
+            time.sleep(0.1)
+        return write_text(self, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", slow_write_text)
+    _answer_as_runner(running_job, "closed")
+
+    result = srv.native_viewer("job1", "close")
+
+    assert result["success"] is True
+    assert result["state"] == "closed"

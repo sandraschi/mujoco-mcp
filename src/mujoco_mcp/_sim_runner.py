@@ -195,6 +195,9 @@ class NativeViewer:
         signal = self.job_dir / f"viewer_{action}.signal"
         try:
             request = signal.read_text(encoding="utf-8").strip()
+            if not request:
+                # Still being written. Answering it would answer nobody: leave it for the next look.
+                return None
             signal.unlink(missing_ok=True)
         except OSError:
             return None
