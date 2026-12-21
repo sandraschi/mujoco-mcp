@@ -1,6 +1,6 @@
 # mujoco-mcp Tool Reference
 
-21 tools: 9 simulation lifecycle + 5 AI workflow + 2 trajectory + 2 population + 2 RL + 1 server.
+22 tools: 10 simulation lifecycle + 5 AI workflow + 2 trajectory + 2 population + 2 RL + 1 server.
 
 ---
 
@@ -227,6 +227,36 @@ await list_jobs()
 ```python
 await export_frame(job_id="a1b2c3d4")
 ```
+
+---
+
+### native_viewer
+
+**Description:** Open, close or check MuJoCo's own desktop viewer window on a running sim. The window opens on the machine the server runs on, inside the simulation's process. It shows MuJoCo's own rendering with contacts, joints, tendons and the built-in panels, which the web 3D viewer does not. Dragging a body in the window perturbs the running sim. Its Pause and Run buttons are inactive, and closing the window by hand does not stop the sim.
+
+`open` and `close` wait up to 10 s for the simulation to answer. On a machine with no display or no OpenGL, `open` fails with state `unavailable` and the sim keeps running. `status` reads the last answer and asks for nothing.
+
+**Inputs:**
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| job_id | str | Yes | Sim job ID |
+| action | `"open"` \| `"close"` \| `"status"` | No | Default `"open"` |
+
+**Output:**
+```json
+{"success": true, "job_id": "a1b2c3d4", "state": "open", "message": "MuJoCo viewer window is open on the server's machine."}
+```
+```json
+{"success": false, "error": "no display or OpenGL on this machine", "error_type": "viewer_unavailable", "job_id": "a1b2c3d4", "state": "unavailable"}
+```
+
+**Examples:**
+```python
+await native_viewer(job_id="a1b2c3d4")
+await native_viewer(job_id="a1b2c3d4", action="close")
+```
+
+**State machine effect:** None on the job. One window per job.
 
 **State machine effect:** None — read-only.
 

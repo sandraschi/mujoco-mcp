@@ -12,7 +12,7 @@ import uuid
 import warnings
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 import mcp.types as mcp_types
@@ -489,6 +489,92 @@ def export_frame(job_id: str) -> dict:
         "frame_count": len(frames),
         "latest_frame": frames[-1].name,
     }
+
+
+NATIVE_VIEWER_TIMEOUT = 10.0
+
+
+@mcp.tool(annotations=_MUTATING)
+def native_viewer(job_id: str, action: Literal["open", "close", "status"] = "open") -> dict:
+    """Open, close or check MuJoCo's own desktop viewer window on a running sim.
+
+    The window opens on the machine the server runs on, inside the simulation's process, and
+    shows what the web 3D viewer cannot: MuJoCo's own rendering, contacts, joints, tendons
+    and the built-in UI panels. It is a live view of the running sim: dragging a body in it
+    perturbs that sim. Its Pause and Run buttons are inactive (the sim is stepped by the
+    runner, not the window), and closing the window by hand does not stop the sim.
+
+    ``open`` and ``close`` wait for the simulation to answer. On a machine without a display
+    or OpenGL, ``open`` fails with state ``unavailable`` and the sim keeps running.
+    ``status`` reads the last answer and asks for nothing.
+
+    ## Return Format
+    {"success": bool, "job_id": str, "state": "open" | "closed" | "unavailable",
+     "message": str, "error": str (failures only)}
+
+    ## Examples
+    native_viewer(job_id="abc12345")
+    native_viewer(job_id="abc12345", action="close")
+    native_viewer(job_id="abc12345", action="status")
+    """
+    job_dir = JOBS_DIR / job_id
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", job_id or "") or not job_dir.is_dir():
+        return error_response(
+            f"Job '{job_id}' not found", error_type="job_not_found", job_id=job_id
+        )
+    status_path = job_dir / "viewer.json"
+
+    def read_status() -> dict:
+        try:
+            return json.loads(status_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {"state": "closed", "reason": None, "request": None}
+
+    job_state = _disk_job_state(job_dir)
+    if action == "status":
+        status = read_status()
+        # A runner that has ended cannot still be showing a window.
+        state = status["state"] if job_state == "running" or status["state"] != "open" else "closed"
+        return ok_response(job_id=job_id, state=state, message=status.get("reason") or state)
+
+    if job_state != "running":
+        return error_response(
+            f"Job '{job_id}' is not running ({job_state}); a viewer needs a running sim",
+            error_type="job_not_running",
+            job_id=job_id,
+        )
+
+    request = uuid.uuid4().hex[:12]
+    signal = job_dir / f"viewer_{action}.signal"
+    signal.write_text(request, encoding="utf-8")
+    deadline = time.monotonic() + NATIVE_VIEWER_TIMEOUT
+    while time.monotonic() < deadline:
+        status = read_status()
+        if status.get("request") == request:
+            break
+        time.sleep(0.05)
+    else:
+        signal.unlink(missing_ok=True)
+        return error_response(
+            f"The simulation did not answer the viewer request within {NATIVE_VIEWER_TIMEOUT:g} s",
+            error_type="viewer_timeout",
+            job_id=job_id,
+        )
+
+    state = status["state"]
+    if (action == "open") != (state == "open"):
+        return error_response(
+            status.get("reason") or f"viewer is {state}",
+            error_type="viewer_unavailable",
+            job_id=job_id,
+            state=state,
+        )
+    message = (
+        "MuJoCo viewer window is open on the server's machine."
+        if state == "open"
+        else "MuJoCo viewer window is closed."
+    )
+    return ok_response(job_id=job_id, state=state, message=message)
 
 
 # ---------------------------------------------------------------------------
