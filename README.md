@@ -175,7 +175,7 @@ See also the **Fleet** page in the dashboard (live links to each) and the **MuJo
 
 ## Tools
 
-All 22 tools are annotated with READ_ONLY or MUTATING for agent safety.
+All 24 tools are annotated with READ_ONLY or MUTATING for agent safety.
 
 ### Sim Tools (9)
 | Tool | Annotation | Description |
@@ -187,6 +187,8 @@ All 22 tools are annotated with READ_ONLY or MUTATING for agent safety.
 | `get_state` | READ_ONLY | Read simulation state (qpos, qvel, body poses, actuator values, sensor data) |
 | `apply_control` | MUTATING | Apply joint torque, position, or velocity control |
 | `list_models` | READ_ONLY | List all models in the depot |
+| `list_props` | READ_ONLY | List the props compose_scene can place (box, ball, stairs, ramp, ...) with their parameters |
+| `compose_scene` | MUTATING | Build a new depot model from a base plus props and depot robots |
 | `list_jobs` | READ_ONLY | List active and completed simulation jobs |
 | `export_frame` | READ_ONLY | Export a render frame as PNG from the current sim view |
 | `native_viewer` | MUTATING | Open, close or check MuJoCo's own desktop viewer window on a running sim (server machine needs a display) |
@@ -288,7 +290,7 @@ Desktop:  Tauri Shell ──► FastAPI Backend (11046)  — web_sota.backend.se
 |-----|----------|
 | `docs/CONFIGURATION.md` | Env vars, ports (11046/11047), CORS, Vite proxy, fleet launcher |
 | `docs/ONBOARDING.md` | Wrappee/account flow, costs, pitfalls, sanity check — big red **Start MuJoCo Quickstart** CTA on Dashboard (`data-testid="onboarding-cue"`) |
-| `docs/TOOLS.md` | Full reference for all 22 tools with inputs, outputs, examples |
+| `docs/TOOLS.md` | Full reference for all 24 tools with inputs, outputs, examples |
 | `docs/SETUP.md` | Installation, configuration, MuJoCo Menagerie setup, troubleshooting |
 | `docs/ARCHITECTURE.md` | State machine design, job lifecycle, worker pool |
 | `docs/MUJOCO_VS_OTHERS.md` | Full comparison matrix, decision flowchart, MJCF vs URDF |

@@ -1,7 +1,7 @@
 # mujoco-mcp — Agent Context
 
 ## What this is
-General-purpose MuJoCo physics simulation via MCP. 22 tools (10 sim + 5 AI + 2 trajectory + 2 population + 2 RL + 1 server).
+General-purpose MuJoCo physics simulation via MCP. 24 tools (12 sim + 5 AI + 2 trajectory + 2 population + 2 RL + 1 server).
 State machine reference implementation (SimState/SimJob pattern). Three.js 3D viewer, WebSocket streaming.
 
 ## Key paths

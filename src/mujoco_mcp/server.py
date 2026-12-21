@@ -5,6 +5,7 @@ import logging
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -19,7 +20,7 @@ import mcp.types as mcp_types
 from fastmcp import Context, FastMCP
 from mcp.shared.exceptions import NoBackChannelError
 
-from .model_fetch import ModelFetchError, fetch_model
+from .model_fetch import ModelFetchError, fetch_model, safe_model_name
 from .responses import error_response, ok_response
 from .rl_trainer import REWARD_CHOICES, resolve_reward
 from .state_machine import (
@@ -399,6 +400,87 @@ def list_models() -> dict:
         "models": depot,
         "count": len(depot),
     }
+
+
+@mcp.tool(annotations=_READ_ONLY)
+def list_props() -> dict:
+    """List the props that compose_scene can put into a scene, with their parameters.
+
+    Props are simple parametric objects: box, ball, cylinder, capsule, ramp, stairs, table,
+    wall, hurdle. ``prop_item`` and ``model_item`` describe what an item of a scene may say.
+
+    ## Return Format
+    {"success": bool, "props": {name: {"description": str, "fixed": bool, "mass": float,
+     "rgba": list, "params": {param: {"default": any, "description": str}}}},
+     "prop_item": dict, "model_item": dict}
+
+    ## Examples
+    list_props()
+    """
+    from . import scene_compose
+
+    return ok_response(**scene_compose.catalogue())
+
+
+@mcp.tool(annotations=_MUTATING)
+def compose_scene(name: str, items: list[dict], base: str = "empty") -> dict:
+    """Build a new model from a base scene plus props and depot robots, and store it.
+
+    A running simulation cannot take new objects, so this makes a new depot model that
+    ``start_sim`` can run. ``base`` is ``"empty"`` (floor, light, sky) or the name of a depot
+    model, which keeps its own floor. Each item is a prop or a depot model:
+
+    - ``{"prop": "stairs", "pos": [1, 0, 0], "yaw": 90, "steps": 6}``. See list_props for
+      the props and their parameters. Common to all: ``name``, ``pos``, ``yaw`` (degrees),
+      ``fixed``, ``mass``, ``rgba``.
+    - ``{"model": "unitree_go2", "name": "dog", "pos": [0, 0, 0], "yaw": 0}``. The robot's
+      bodies, joints and actuators are prefixed with its name (``dog_FL_hip``). Its own floor,
+      lights and sky are left out. The same model may be used more than once.
+
+    ``pos`` is where the centre of a prop's underside goes, so z = 0 stands it on the floor.
+    For a robot it is an offset from where its own file places it. A model has one set of
+    physics options (timestep, friction cone, solver): an empty scene takes those of its first
+    robot, a depot base keeps its own. ``physics_from`` says which, and ``notes`` names every
+    robot whose own options differ and were not carried over. An existing model of the same
+    name is replaced.
+
+    ## Return Format
+    {"success": bool, "name": str, "path": str, "items": list, "physics_from": str,
+     "notes": list[str], "files": int,
+     "joint_count": int, "body_count": int, "actuator_count": int}
+
+    ## Examples
+    compose_scene(name="yard", items=[{"model": "unitree_go2"}, {"prop": "stairs", "pos": [1.5, 0, 0]}])
+    compose_scene(name="pile", items=[{"prop": "box", "pos": [0, 0, 0.2 * i]} for i in range(5)])
+    """
+    from . import scene_compose
+
+    try:
+        safe_model_name(name)
+    except ModelFetchError as e:
+        return error_response(str(e), error_type="invalid_name")
+    depot = _load_depot()
+
+    def model_path(model: str) -> Path | None:
+        entry = depot.get(model)
+        return Path(entry["path"]) if entry else None
+
+    stage = MODEL_DIR / f".compose-{uuid.uuid4().hex[:8]}"
+    try:
+        built = scene_compose.compose(stage, items, base, model_path)
+        result = _register_model(str(stage / "scene.xml"), name)
+    except scene_compose.SceneError as e:
+        return error_response(str(e), error_type="scene_error")
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    if not result.get("success"):
+        return result
+
+    depot = _load_depot()
+    depot[name]["uri"] = f"composed:{name}"
+    depot[name]["composition"] = {"base": base, "items": items}
+    _save_depot(depot)
+    return {**result, **built}
 
 
 @mcp.tool(annotations=_READ_ONLY)

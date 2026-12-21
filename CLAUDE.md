@@ -2,11 +2,12 @@
 
 ## What this is
 General-purpose MuJoCo physics simulation via MCP. Load any MJCF/XML model,
-control it, monitor state — all through MCP tools. 22 tools total (10 sim + 5 AI + 2 trajectory + 2 population + 2 RL + 1 server).
+control it, monitor state — all through MCP tools. 24 tools total (12 sim + 5 AI + 2 trajectory + 2 population + 2 RL + 1 server).
 
 ## Key paths
 - `src/mujoco_mcp/server.py` — the MCP tools
 - `src/mujoco_mcp/model_fetch.py` — fetches a model with its includes/meshes into `models/<name>/` and compiles it
+- `src/mujoco_mcp/scene_compose.py` — props and `compose_scene`: builds a new model from a base, props and depot robots (MjSpec)
 - `src/mujoco_mcp/_sim_runner.py` — background sim subprocess
 - `web_sota/backend/server.py` — FastAPI backend (port 11046)
 - `web_sota/src/` — React frontend (port 11047)

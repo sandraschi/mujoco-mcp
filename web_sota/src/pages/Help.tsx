@@ -10,6 +10,8 @@ const TOOLS = [
   { name: "get_state", desc: "Read joint positions, velocities, and sensor data", group: "Core Sim" },
   { name: "apply_control", desc: "Apply control signals (position, velocity, torque)", group: "Core Sim" },
   { name: "list_models", desc: "List all models in the depot with metadata", group: "Core Sim" },
+  { name: "list_props", desc: "List the props compose_scene can place, with their parameters", group: "Core Sim" },
+  { name: "compose_scene", desc: "Build a new depot model from a base plus props and depot robots", group: "Core Sim" },
   { name: "list_jobs", desc: "List active and completed simulation jobs", group: "Core Sim" },
   { name: "export_frame", desc: "Export the latest offscreen render frame as base64 PNG", group: "Core Sim" },
   {
