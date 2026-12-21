@@ -1,4 +1,5 @@
 import argparse
+import contextlib
 import json
 import logging
 import os
@@ -138,6 +139,132 @@ def geom_specs(model) -> list[dict]:
             }
         )
     return specs
+
+
+def display_ready() -> bool:
+    """Whether this process can open a window.
+
+    MuJoCo's viewer does not raise when GLFW cannot start (no display, no GL): it ends the
+    process, and the simulation with it. So this is asked first.
+    """
+    try:
+        import warnings
+
+        import glfw
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return bool(glfw.init())
+    except Exception:  # noqa: BLE001 - any failure here means "no window", never a crash
+        return False
+
+
+def _launch_passive(model, data):
+    import mujoco.viewer
+
+    return mujoco.viewer.launch_passive(model, data)
+
+
+class NativeViewer:
+    """MuJoCo's own desktop viewer on this job's model and data, opened on request.
+
+    The server asks with ``viewer_open.signal`` / ``viewer_close.signal`` (their text is a
+    request id) and reads the answer from ``viewer.json``: ``state`` is ``open``, ``closed``
+    or ``unavailable``, with a ``reason`` and the ``request`` it answers.
+    """
+
+    POLL_SECONDS = 0.1
+    SYNC_SECONDS = 1 / 60
+
+    def __init__(self, job_dir: Path, model, data, launch=None, display_ready=display_ready):
+        self.job_dir = job_dir
+        self.model = model
+        self.data = data
+        self._launch = launch or _launch_passive
+        self._display_ready = display_ready
+        self._window = None
+        self._last_poll = float("-inf")
+        self._last_sync = float("-inf")
+
+    def _report(self, state: str, reason: str | None = None, request: str | None = None) -> None:
+        status = {"state": state, "reason": reason, "request": request, "pid": os.getpid()}
+        atomic_write_text(self.job_dir / "viewer.json", json.dumps(status))
+
+    def _take(self, action: str) -> str | None:
+        """The request id of a pending signal, consuming it; None when there is none."""
+        signal = self.job_dir / f"viewer_{action}.signal"
+        try:
+            request = signal.read_text(encoding="utf-8").strip()
+            signal.unlink(missing_ok=True)
+        except OSError:
+            return None
+        return request
+
+    def _open(self, request: str) -> None:
+        if self._window is not None:
+            self._report("open", "already open", request)
+            return
+        if not self._display_ready():
+            self._report("unavailable", "no display or OpenGL on this machine", request)
+            return
+        try:
+            self._window = self._launch(self.model, self.data)
+        except Exception as e:  # noqa: BLE001 - a window that will not open must not end the sim
+            self._window = None
+            self._report("unavailable", f"viewer failed to open: {e}", request)
+            return
+        self._report("open", None, request)
+
+    def _close(self, reason: str, request: str | None = None) -> None:
+        window, self._window = self._window, None
+        if window is not None:
+            try:
+                window.close()
+            except Exception as e:  # noqa: BLE001
+                logger.warning("Viewer close failed: %s", e)
+        self._report("closed", reason, request)
+
+    def poll(self) -> None:
+        """Answer pending requests and notice a window the user closed."""
+        request = self._take("open")
+        if request is not None:
+            self._open(request)
+        request = self._take("close")
+        if request is not None:
+            self._close("closed on request", request)
+        elif self._window is not None and not self._window.is_running():
+            self._close("window closed by the user")
+
+    def lock(self):
+        """Held around mj_step: the window draws from the same data on its own thread."""
+        if self._window is None:
+            return contextlib.nullcontext()
+        return self._window.lock()
+
+    def sync(self, now: float | None = None) -> None:
+        """Hand the current state to the window, at most 60 times a second."""
+        if self._window is None:
+            return
+        now = time.monotonic() if now is None else now
+        if now - self._last_sync < self.SYNC_SECONDS:
+            return
+        self._last_sync = now
+        try:
+            self._window.sync()
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Viewer sync failed: %s", e)
+
+    def tick(self) -> None:
+        """Called every step; does the file polling at 10 Hz and the redraw at 60 Hz."""
+        now = time.monotonic()
+        if now - self._last_poll >= self.POLL_SECONDS:
+            self._last_poll = now
+            self.poll()
+        self.sync(now)
+
+    def shutdown(self) -> None:
+        if self._window is not None:
+            self._close("simulation ended")
 
 
 def _state_dict(model, data, step: int, actuator_map: dict, sensor_map: dict) -> dict:
@@ -298,6 +425,7 @@ def main():
     _write_state(state_path, model, data, step, actuator_map, sensor_map)
 
     recording = False
+    native_viewer = NativeViewer(job_dir, model, data)
     max_steps = round(args.duration / dt) if args.duration > 0 else 0
     wall_start = time.monotonic()
 
@@ -320,8 +448,10 @@ def main():
                 except (json.JSONDecodeError, OSError, ValueError):
                     logger.warning("Control parse failed")
 
-            mujoco.mj_step(model, data)
+            with native_viewer.lock():
+                mujoco.mj_step(model, data)
             step += 1
+            native_viewer.tick()
 
             if step % 5 == 0:
                 _write_state(state_path, model, data, step, actuator_map, sensor_map)
@@ -372,6 +502,7 @@ def main():
         (job_dir / "error.txt").write_text(str(e))
         raise
     finally:
+        native_viewer.shutdown()
         (job_dir / "completed.txt").write_text(f"completed at step {step}")
         _write_state(state_path, model, data, step, actuator_map, sensor_map)
 

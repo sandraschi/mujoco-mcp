@@ -1,7 +1,7 @@
 # mujoco-mcp — Agent Context
 
 ## What this is
-General-purpose MuJoCo physics simulation via MCP. 21 tools (9 sim + 5 AI + 2 trajectory + 2 population + 2 RL + 1 server).
+General-purpose MuJoCo physics simulation via MCP. 22 tools (10 sim + 5 AI + 2 trajectory + 2 population + 2 RL + 1 server).
 State machine reference implementation (SimState/SimJob pattern). Three.js 3D viewer, WebSocket streaming.
 
 ## Key paths
@@ -40,6 +40,7 @@ State machine reference implementation (SimState/SimJob pattern). Three.js 3D vi
 - Sim runs as subprocess for crash isolation
 - State sync via JSON files (state.json, control.json, stop.signal)
 - Body positions/orientations now in state.json for 3D rendering
+- `native_viewer` opens MuJoCo's desktop viewer inside the runner (`viewer_open.signal` / `viewer_close.signal`, answer in `viewer.json`). Without a display MuJoCo's viewer ends the process instead of raising, so the runner checks `glfw.init()` first — keep that check
 - Recording trajectory: `record_trajectory` drops `record.signal`; the runner then writes `trajectory.meta.json` (model identity + `expected_start`) and APPENDS to `trajectory.jsonl` until the sim stops. Frame 0 is `expected_start`, so the binding is exact. `list_trajectories` returns an `integrity` block — check it before trusting a recording. Do not use `write_text()` for the append; it truncates the file to one frame.
 - RL training requires `uv sync --group rl` (huge install: torch). It runs in its own process (`rl_trainer.py`) and reports through `jobs/<id>/rl_status.json`; `reward="auto"` picks a per-robot task for the seeded models (`TASKS` in `rl_trainer.py`), other models get the generic `upright` / `forward` / `still`
 - Depot: a model lives in `models/<name>/` under its original file names, with its includes and assets, and is compiled before it is registered (`model_fetch.py`). Never write a model to `models/<name>.xml` directly: Menagerie scenes include other files

@@ -75,6 +75,7 @@ IDLE → MODEL_LOADED → STARTING → RUNNING → STOPPING → STOPPED
 - `list_models` — list models in depot
 - `list_jobs` — list active/completed jobs
 - `export_frame` — export render frame as base64 PNG
+- `native_viewer` — open, close or check the native MuJoCo viewer window
 
 ### AI Tools (5)
 - `agentic_sim_workflow` — multi-step orchestration via host LLM

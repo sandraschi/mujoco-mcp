@@ -12,6 +12,11 @@ const TOOLS = [
   { name: "list_models", desc: "List all models in the depot with metadata", group: "Core Sim" },
   { name: "list_jobs", desc: "List active and completed simulation jobs", group: "Core Sim" },
   { name: "export_frame", desc: "Export the latest offscreen render frame as base64 PNG", group: "Core Sim" },
+  {
+    name: "native_viewer",
+    desc: "Open, close or check MuJoCo's own desktop viewer window on a running sim (needs a display on the server machine)",
+    group: "Core Sim",
+  },
   { name: "agentic_sim_workflow", desc: "Multi-step sim orchestration via host LLM", group: "AI Workflow" },
   { name: "natural_language_control", desc: "NL to actuator control values", group: "AI Workflow" },
   { name: "analyze_sim_state", desc: "Describe robot posture/behaviour from state data", group: "AI Workflow" },

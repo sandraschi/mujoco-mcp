@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Native viewer (2026-12-21)
+- New tool `native_viewer(job_id, action="open" | "close" | "status")`: opens MuJoCo's own
+  desktop viewer window on a running sim, on the machine the server runs on. The window
+  lives in the sim's runner process and is redrawn at up to 60 Hz. On a machine without a
+  display the tool answers `unavailable` and the sim keeps running (MuJoCo's viewer would
+  otherwise end the process). 22 tools.
+- The 3D Viewer page has an "Open MuJoCo window" / "Close MuJoCo window" button for the
+  selected job. It shows the reason when no window can be opened, and after a reload it
+  still knows the window is open.
+- Checked on Linux under a virtual display (Xvfb, software GL): open, draw, close, sim keeps
+  stepping, through the tool and through the button in a headless browser. Not checked on
+  Windows or with a real GPU.
+
 ### Follow-up pass (2026-12-20)
 - **Jobs survive a backend restart**: `list_jobs` and `stop_sim` find runners by job folder
   (a job whose `state.json` is fresh counts as running), not only the in-memory table.

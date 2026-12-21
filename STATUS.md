@@ -20,7 +20,7 @@
 | Standard | Status | Notes |
 |----------|--------|-------|
 | Port registration (11046/11047) | ✅ | In WEBAPP_PORTS.md |
-| Tool annotations (READ_ONLY/MUTATING) | ✅ | All 21 tools |
+| Tool annotations (READ_ONLY/MUTATING) | ✅ | All 22 tools |
 | Docstrings (Return Format + Examples) | ✅ | All tools |
 | `glama.json` | ✅ | Root |
 | `llms.txt` + `llms-full.txt` | ✅ | Root |

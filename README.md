@@ -175,7 +175,7 @@ See also the **Fleet** page in the dashboard (live links to each) and the **MuJo
 
 ## Tools
 
-All 21 tools are annotated with READ_ONLY or MUTATING for agent safety.
+All 22 tools are annotated with READ_ONLY or MUTATING for agent safety.
 
 ### Sim Tools (9)
 | Tool | Annotation | Description |
@@ -189,6 +189,7 @@ All 21 tools are annotated with READ_ONLY or MUTATING for agent safety.
 | `list_models` | READ_ONLY | List all models in the depot |
 | `list_jobs` | READ_ONLY | List active and completed simulation jobs |
 | `export_frame` | READ_ONLY | Export a render frame as PNG from the current sim view |
+| `native_viewer` | MUTATING | Open, close or check MuJoCo's own desktop viewer window on a running sim (server machine needs a display) |
 
 ### AI Tools (5)
 | Tool | Annotation | Description |
@@ -234,7 +235,7 @@ All 21 tools are annotated with READ_ONLY or MUTATING for agent safety.
 | **MuJoCo** | Engine deep dive — what it is, 2009→now history, community (Menagerie/Brax/Playground), strengths/weaknesses, comparison matrix vs Gazebo/Isaac/PyBullet, MJCF taste, decision flowchart |
 | **Fleet** | Fleet VR/sim/robotics map — pipeline diagram, Sim/ROS vs Robotics vs VR tiles (gazebo-mcp, isaac-mcp, ros-mcp, limx/unitree/nori, overte/vrchat/resonite/teleoperator), when-to-use table |
 | **Simulations** | Start/stop sims, model selection, state inspection, AI analyze — uses `POST /api/simulations/start` aliases so it works without raw MCP |
-| **3D Viewer** | Live Three.js rendering of running sims via WebSocket, OrbitControls, body bones |
+| **3D Viewer** | Live Three.js rendering of running sims via WebSocket, OrbitControls, body bones; button to open MuJoCo's own viewer window on the server machine |
 | **Trajectory** | Recorded sim playback with play/pause, range slider, frame counter |
 | **Population** | Launch N parallel sims with parameter sweeps, results aggregation table |
 | **Editor** | Drag-and-drop MJCF model builder with add/delete bodies, TransformControls, MJCF export |
@@ -287,7 +288,7 @@ Desktop:  Tauri Shell ──► FastAPI Backend (11046)  — web_sota.backend.se
 |-----|----------|
 | `docs/CONFIGURATION.md` | Env vars, ports (11046/11047), CORS, Vite proxy, fleet launcher |
 | `docs/ONBOARDING.md` | Wrappee/account flow, costs, pitfalls, sanity check — big red **Start MuJoCo Quickstart** CTA on Dashboard (`data-testid="onboarding-cue"`) |
-| `docs/TOOLS.md` | Full reference for all 21 tools with inputs, outputs, examples |
+| `docs/TOOLS.md` | Full reference for all 22 tools with inputs, outputs, examples |
 | `docs/SETUP.md` | Installation, configuration, MuJoCo Menagerie setup, troubleshooting |
 | `docs/ARCHITECTURE.md` | State machine design, job lifecycle, worker pool |
 | `docs/MUJOCO_VS_OTHERS.md` | Full comparison matrix, decision flowchart, MJCF vs URDF |

@@ -14,6 +14,7 @@
     {"name": "list_models", "description": "List all loaded models in the depot"},
     {"name": "list_jobs", "description": "List active and completed simulation jobs"},
     {"name": "export_frame", "description": "Export most recent render frame as base64 PNG"},
+    {"name": "native_viewer", "description": "Open, close or check the native MuJoCo viewer window on a running sim"},
     {"name": "agentic_sim_workflow", "description": "Autonomous multi-step simulation workflow via LLM"},
     {"name": "natural_language_control", "description": "Convert NL commands to actuator control values"},
     {"name": "analyze_sim_state", "description": "Natural-language analysis of robot posture/stance"},

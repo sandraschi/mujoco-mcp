@@ -2,7 +2,7 @@
 
 ## What this is
 General-purpose MuJoCo physics simulation via MCP. Load any MJCF/XML model,
-control it, monitor state — all through MCP tools. 21 tools total (9 sim + 5 AI + 2 trajectory + 2 population + 2 RL + 1 server).
+control it, monitor state — all through MCP tools. 22 tools total (10 sim + 5 AI + 2 trajectory + 2 population + 2 RL + 1 server).
 
 ## Key paths
 - `src/mujoco_mcp/server.py` — the MCP tools
@@ -26,4 +26,5 @@ control it, monitor state — all through MCP tools. 21 tools total (9 sim + 5 A
 - State sync via JSON files (state.json, control.json, stop.signal); state.json is written atomically
 - The runner is paced to real time (`--speed`); MuJoCo pin is `>=4.2,<5`
 - Offscreen rendering uses mujoco.Renderer — requires EGL or OSMesa on headless
+- `native_viewer` opens MuJoCo's desktop viewer inside the runner (`viewer_open.signal` / `viewer_close.signal`, answer in `viewer.json`). Without a display MuJoCo's viewer ends the process instead of raising, so the runner checks `glfw.init()` first — keep that check
 - AI tools use `_ask_llm`: local Ollama first; if it is down, the client's model when it offers sampling (session call on old protocols, `InputRequiredResult` round trip on 2026-07-28). FastMCP 4 has no `ctx.sample`
