@@ -20,6 +20,7 @@ READ_ONLY = {
     "sim_status",
     "get_state",
     "list_models",
+    "list_props",
     "list_jobs",
     "export_frame",
     "analyze_sim_state",
@@ -44,10 +45,10 @@ def _hint(tool, name: str):
     return (tool.annotations.model_dump(by_alias=True) if tool.annotations else {}).get(name)
 
 
-def test_the_22_tools_and_3_cards_are_listed():
+def test_the_24_tools_and_3_cards_are_listed():
     tools = _run(_tools())
     cards = {n for n in tools if n.startswith("show_")}
-    assert len(cards) == 3 and len(tools) - len(cards) == 22
+    assert len(cards) == 3 and len(tools) - len(cards) == 24
 
 
 def test_read_only_tools_say_so():

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Props and composed scenes (2026-12-21)
+- New tool `compose_scene(name, items, base="empty")`: builds a new depot model from a base
+  plus props and depot robots, since a running sim cannot take new objects. Robots keep
+  their joints, actuators and keyframes under a name prefix; their own floor, lights and
+  sky are left out; the same robot can be placed more than once. The result is stored as a
+  self-contained folder and runs with `start_sim`.
+- New tool `list_props()`: nine parametric props (box, ball, cylinder, capsule, ramp,
+  stairs, table, wall, hurdle). 24 tools.
+- An empty scene takes the physics options of its first robot (attaching would otherwise
+  drop them: the Go2 ships `impratio` 100 and an elliptic cone). Robots whose options differ
+  from the scene's are listed in `notes`.
+- Checked with the Menagerie Go2 and H1: each alone in a composed scene steps as in its own
+  file (Go2 identical, H1 within 4e-6 over 1000 steps); a scene with two Go2, an H1 and every
+  prop compiles, renders and stays finite. No webapp page for composing yet: the tools are
+  reachable from an MCP client and the REST bridge.
+
 ### Native viewer (2026-12-21)
 - New tool `native_viewer(job_id, action="open" | "close" | "status")`: opens MuJoCo's own
   desktop viewer window on a running sim, on the machine the server runs on. The window

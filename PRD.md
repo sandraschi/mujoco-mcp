@@ -73,6 +73,8 @@ IDLE → MODEL_LOADED → STARTING → RUNNING → STOPPING → STOPPED
 - `get_state` — read joint positions, velocities, sensors
 - `apply_control` — write actuator commands
 - `list_models` — list models in depot
+- `list_props` — list the props a scene can be composed from
+- `compose_scene` — build a new depot model from a base plus props and depot robots
 - `list_jobs` — list active/completed jobs
 - `export_frame` — export render frame as base64 PNG
 - `native_viewer` — open, close or check the native MuJoCo viewer window

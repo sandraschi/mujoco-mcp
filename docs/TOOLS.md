@@ -1,6 +1,6 @@
 # mujoco-mcp Tool Reference
 
-22 tools: 10 simulation lifecycle + 5 AI workflow + 2 trajectory + 2 population + 2 RL + 1 server.
+24 tools: 12 simulation lifecycle + 5 AI workflow + 2 trajectory + 2 population + 2 RL + 1 server.
 
 ---
 
@@ -183,6 +183,69 @@ await list_models()
 ```
 
 **State machine effect:** None — read-only.
+
+---
+
+### list_props
+
+**Description:** List the props `compose_scene` can place, with their parameters and defaults, and the fields an item of a scene may carry.
+
+| Prop | Default | Parameters |
+|------|---------|------------|
+| `box` | loose | `size` [x, y, z] |
+| `ball` | loose | `radius` |
+| `cylinder` | loose, upright | `radius`, `height` |
+| `capsule` | loose, lying along x | `radius`, `length` |
+| `ramp` | fixed, climbs towards +x | `length`, `width`, `angle` (degrees), `thickness` |
+| `stairs` | fixed, climbs towards +x | `steps`, `rise`, `run`, `width` |
+| `table` | loose | `length`, `width`, `height` |
+| `wall` | fixed, runs along x | `length`, `height`, `thickness` |
+| `hurdle` | fixed, bar across x | `width`, `height` |
+
+**Output:**
+```json
+{"success": true, "props": {"box": {"description": "A box. Loose by default.", "fixed": false, "mass": 1.0, "rgba": [0.85, 0.45, 0.2, 1], "params": {"size": {"default": [0.2, 0.2, 0.2], "description": "Full extents [x, y, z] in metres"}}}}, "prop_item": {}, "model_item": {}}
+```
+
+**State machine effect:** None — read-only.
+
+---
+
+### compose_scene
+
+**Description:** Build a new depot model from a base scene plus props and depot robots. A running simulation cannot take new objects, so this is how a robot gets stairs to climb, a box to push or a second robot next to it. The result is a normal depot model: `start_sim` runs it.
+
+**Inputs:**
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| name | str | Yes | Depot name for the scene. An existing model of that name is replaced |
+| items | list | Yes | Props and robots, see below |
+| base | str | No | `"empty"` (floor, light, sky; the default) or a depot model, which keeps its own floor |
+
+An item is one of:
+
+- `{"prop": "stairs", "pos": [1.5, 0, 0], "yaw": 90, "steps": 6}`: a prop. Fields common to all props: `name`, `pos`, `yaw` (degrees), `fixed`, `mass`, `rgba`, plus the prop's own parameters.
+- `{"model": "unitree_go2", "name": "dog", "pos": [0, 0, 0], "yaw": 0}`: a depot model. Its bodies, joints, actuators and keyframes are prefixed with its name (`dog_FL_hip`, `dog_home`). Its own floor, lights and sky are left out. The same model can be used more than once.
+
+`pos` is where the centre of a prop's underside goes, so z = 0 stands it on the floor. For a robot it is an offset from where its own file places it.
+
+**Physics options.** MuJoCo keeps one set of options (timestep, friction cone, `impratio`, solver) per model. With the `empty` base the scene takes those of its first robot; with a depot model as base it keeps the base's. `physics_from` says which, and `notes` lists every robot whose own options differ and were not carried over. A Unitree Go2 alone in a composed scene steps identically to its own file (checked over 1000 steps from the home keyframe).
+
+**Output:**
+```json
+{"success": true, "name": "yard", "path": ".../models/yard/scene.xml", "items": [{"name": "dog", "model": "unitree_go2", "pos": [0, 0, 0], "yaw": 0, "prefix": "dog_"}, {"name": "stairs1", "prop": "stairs", "pos": [1.5, 0, 0], "yaw": 0, "fixed": true}], "physics_from": "dog", "notes": [], "files": 19, "joint_count": 13, "body_count": 14, "actuator_count": 12}
+```
+
+**Examples:**
+```python
+await compose_scene(name="yard", items=[{"model": "unitree_go2", "name": "dog"}, {"prop": "stairs", "pos": [1.5, 0, 0]}])
+await compose_scene(name="pile", items=[{"prop": "box", "pos": [0, 0, 0.2 * i]} for i in range(5)])
+await compose_scene(name="pair", base="unitree_go2", items=[{"model": "unitree_h1", "pos": [0, 1.5, 0]}])
+```
+
+**Limits:** props are primitives (no meshes); the ramp is a tilted board, not a solid wedge; a robot's actuators are not driven by anything, so without control it stands or falls as in its own file; models that use six-file cube textures are refused.
+
+**State machine effect:** None. Registers a model.
 
 ---
 

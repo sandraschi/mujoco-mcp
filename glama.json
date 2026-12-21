@@ -12,6 +12,8 @@
     {"name": "get_state", "description": "Get current simulation state (qpos, qvel, sensors)"},
     {"name": "apply_control", "description": "Apply actuator controls to a running sim"},
     {"name": "list_models", "description": "List all loaded models in the depot"},
+    {"name": "list_props", "description": "List the props compose_scene can place, with their parameters"},
+    {"name": "compose_scene", "description": "Build a new depot model from a base scene plus props and depot robots"},
     {"name": "list_jobs", "description": "List active and completed simulation jobs"},
     {"name": "export_frame", "description": "Export most recent render frame as base64 PNG"},
     {"name": "native_viewer", "description": "Open, close or check the native MuJoCo viewer window on a running sim"},
