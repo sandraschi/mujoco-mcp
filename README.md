@@ -235,7 +235,7 @@ All 22 tools are annotated with READ_ONLY or MUTATING for agent safety.
 | **MuJoCo** | Engine deep dive — what it is, 2009→now history, community (Menagerie/Brax/Playground), strengths/weaknesses, comparison matrix vs Gazebo/Isaac/PyBullet, MJCF taste, decision flowchart |
 | **Fleet** | Fleet VR/sim/robotics map — pipeline diagram, Sim/ROS vs Robotics vs VR tiles (gazebo-mcp, isaac-mcp, ros-mcp, limx/unitree/nori, overte/vrchat/resonite/teleoperator), when-to-use table |
 | **Simulations** | Start/stop sims, model selection, state inspection, AI analyze — uses `POST /api/simulations/start` aliases so it works without raw MCP |
-| **3D Viewer** | Live Three.js rendering of running sims via WebSocket, OrbitControls, body bones |
+| **3D Viewer** | Live Three.js rendering of running sims via WebSocket, OrbitControls, body bones; button to open MuJoCo's own viewer window on the server machine |
 | **Trajectory** | Recorded sim playback with play/pause, range slider, frame counter |
 | **Population** | Launch N parallel sims with parameter sweeps, results aggregation table |
 | **Editor** | Drag-and-drop MJCF model builder with add/delete bodies, TransformControls, MJCF export |

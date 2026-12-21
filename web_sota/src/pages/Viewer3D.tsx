@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { decodeAssets } from "../lib/mj-assets";
+import { nativeViewer } from "../lib/native-viewer";
 import { type SimMeta, SimRenderer, type SimState } from "../lib/sim-renderer";
 
 export default function Viewer3D() {
@@ -14,6 +15,9 @@ export default function Viewer3D() {
   const [status, setStatus] = useState("");
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [jobsError, setJobsError] = useState<string | null>(null);
+  const [nativeOpen, setNativeOpen] = useState(false);
+  const [nativeBusy, setNativeBusy] = useState(false);
+  const [nativeNote, setNativeNote] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -39,6 +43,28 @@ export default function Viewer3D() {
       cancelled = true;
     };
   }, [selectedJob]);
+
+  // The native window belongs to the job, so what the button offers follows the selection.
+  useEffect(() => {
+    setNativeOpen(false);
+    setNativeNote("");
+    if (!selectedJob) return;
+    let cancelled = false;
+    nativeViewer(selectedJob, "status").then((result) => {
+      if (!cancelled) setNativeOpen(result.open);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedJob]);
+
+  const toggleNativeWindow = async () => {
+    setNativeBusy(true);
+    const result = await nativeViewer(selectedJob, nativeOpen ? "close" : "open");
+    setNativeOpen(result.open);
+    setNativeNote(result.note);
+    setNativeBusy(false);
+  };
 
   useEffect(() => {
     if (!selectedJob || !containerRef.current) return;
@@ -120,6 +146,23 @@ export default function Viewer3D() {
             ))}
           </select>
         )}
+        {selectedJob && (
+          <button
+            type="button"
+            className="bg-slate-700 hover:bg-slate-600 disabled:opacity-50 border border-slate-600 rounded-lg px-3 py-1.5 text-sm text-slate-100"
+            onClick={toggleNativeWindow}
+            disabled={nativeBusy}
+            title="Opens MuJoCo's own viewer on the machine the backend runs on, not in this browser"
+            data-testid="native-viewer-button"
+          >
+            {nativeBusy ? "Asking the simulation..." : nativeOpen ? "Close MuJoCo window" : "Open MuJoCo window"}
+          </button>
+        )}
+        {nativeNote && (
+          <span className="text-sm text-amber-300" data-testid="native-viewer-note">
+            {nativeNote}
+          </span>
+        )}
         <span
           className={`flex items-center gap-1.5 text-sm ${connected ? "text-green-400" : "text-slate-300"}`}
           data-testid="viewer-status"
@@ -127,7 +170,7 @@ export default function Viewer3D() {
           <span className={`w-2 h-2 rounded-full ${connected ? "bg-green-500" : "bg-slate-600"}`} />
           {connected ? "Live" : "Disconnected"}
         </span>
-        <div className="text-sm text-slate-300" data-testid="viewer-time">
+        <div className="text-sm text-slate-300 tabular-nums" data-testid="viewer-time">
           t={simTime.toFixed(2)}s step={simStep}
         </div>
       </div>
