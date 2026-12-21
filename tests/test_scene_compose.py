@@ -400,3 +400,14 @@ def test_a_refusal_names_the_props_that_exist(depot):
 
     for prop in scene_compose.PROPS:
         assert prop in error
+
+
+def test_an_unnamed_robot_whose_depot_name_is_no_body_name_still_gets_a_name(depot):
+    _add_robot(depot, "franka-panda.v2")
+    _add_robot(depot, "2link")
+
+    result = srv.compose_scene("scene", [{"model": "franka-panda.v2"}, {"model": "2link"}])
+    model, _ = _compiled(result)
+
+    assert [item["name"] for item in result["items"]] == ["franka_panda_v2_1", "m2link1"]
+    assert _body(model, "franka_panda_v2_1_link") > 0

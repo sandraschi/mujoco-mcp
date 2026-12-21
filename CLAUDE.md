@@ -11,6 +11,7 @@ control it, monitor state — all through MCP tools. 24 tools total (12 sim + 5 
 - `src/mujoco_mcp/_sim_runner.py` — background sim subprocess
 - `web_sota/backend/server.py` — FastAPI backend (port 11046)
 - `web_sota/src/` — React frontend (port 11047)
+- `web_sota/src/pages/Compose.tsx` + `web_sota/src/lib/compose.ts` — the scene composer page; its logic (drafts, footprints, request building) is in the lib and tested with bun
 - `models/` — loaded MJCF model depot
 - `jobs/` — sim job state/control dirs
 

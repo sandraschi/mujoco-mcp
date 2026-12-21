@@ -131,8 +131,9 @@ function Overview() {
         </p>
         <p className="text-sm text-slate-300">
           Supports any MJCF/XML or URDF model. Built-in seed models include pendulum, cartpole, hopper, walker, ant,
-          humanoid, Unitree H1, and Unitree Go2. The <strong>Models</strong> page has a MuJoCo Menagerie browser tab
-          that lists all available models from{" "}
+          humanoid, Unitree H1, and Unitree Go2. The <strong>Compose</strong> page builds new scenes from props and the
+          robots in the depot. The <strong>Models</strong> page has a MuJoCo Menagerie browser tab that lists all
+          available models from{" "}
           <code className="text-sm bg-slate-700 px-1 rounded text-slate-300">
             github.com/google-deepmind/mujoco_menagerie
           </code>{" "}

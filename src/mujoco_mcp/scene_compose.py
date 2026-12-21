@@ -272,6 +272,14 @@ _PROP_COMMON = {
 }
 
 
+def _name_stem(what: str) -> str:
+    """The start of a default body name. A depot name may hold what a body name may not."""
+    cleaned = re.sub(r"[^A-Za-z0-9_]", "_", what)
+    stem = cleaned if re.match(r"[A-Za-z]", cleaned) else f"m{cleaned}"
+    # A name that was changed ends in '_' so its number reads apart from the model's digits.
+    return stem[:36] if cleaned == what else f"{stem[:35]}_"
+
+
 def catalogue() -> dict:
     """The props and what each item of a scene may say, JSON-ready."""
     return {
@@ -496,7 +504,7 @@ def compose(
             )
 
         counts[what] = counts.get(what, 0) + 1
-        name = item.get("name", f"{what}{counts[what]}")
+        name = item.get("name", f"{_name_stem(what)}{counts[what]}")
         if not isinstance(name, str) or not _NAME_RE.match(name):
             raise SceneError(
                 f"{where}: name {name!r} is not valid: a letter, then letters, digits or '_' (max 40)"

@@ -8,7 +8,8 @@ export default function Viewer3D() {
   const rendererRef = useRef<SimRenderer | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const [jobs, setJobs] = useState<{ job_id: string; model_name: string }[]>([]);
-  const [selectedJob, setSelectedJob] = useState("");
+  // A link may name the job to show: /viewer?job=<id>.
+  const [selectedJob, setSelectedJob] = useState(() => new URLSearchParams(window.location.search).get("job") ?? "");
   const [simTime, setSimTime] = useState(0);
   const [simStep, setSimStep] = useState(0);
   const [connected, setConnected] = useState(false);
