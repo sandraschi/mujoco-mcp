@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
 import httpx
 from fastapi import APIRouter
 
+from mujoco_mcp import scene_compose
 from mujoco_mcp.server import _load_depot, _register_model
 
 router = APIRouter(tags=["Models"])
@@ -29,6 +30,31 @@ MENAGERIE = {
 async def list_models():
     depot = _load_depot()
     return {"models": depot, "count": len(depot)}
+
+
+# Working out a footprint means compiling the model, so each is kept until its file changes.
+_FOOTPRINTS: dict[tuple[str, float], dict | None] = {}
+
+
+def _footprint(path: str) -> dict | None:
+    try:
+        key = (path, Path(path).stat().st_mtime)
+    except OSError:
+        return None
+    if key not in _FOOTPRINTS:
+        _FOOTPRINTS[key] = scene_compose.footprint(Path(path))
+    return _FOOTPRINTS[key]
+
+
+@router.get("/api/models/footprints")
+async def model_footprints():
+    """Each depot model seen from above: its outline and height, or null if it has none."""
+    depot = _load_depot()
+
+    def work() -> dict:
+        return {name: _footprint(entry.get("path", "")) for name, entry in depot.items()}
+
+    return {"footprints": await asyncio.to_thread(work)}
 
 
 @router.post("/api/models/load")

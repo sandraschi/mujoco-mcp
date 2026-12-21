@@ -411,3 +411,101 @@ def test_an_unnamed_robot_whose_depot_name_is_no_body_name_still_gets_a_name(dep
 
     assert [item["name"] for item in result["items"]] == ["franka_panda_v2_1", "m2link1"]
     assert _body(model, "franka_panda_v2_1_link") > 0
+
+
+BLOCKS = """<mujoco model="blocks">
+  <worldbody>
+    <geom name="floor" type="plane" size="5 5 0.05"/>
+    <body name="base" pos="1 0 0.1">
+      <freejoint/>
+      <geom type="box" size="0.2 0.1 0.1"/>
+      <body name="mast" pos="0 0 0.5">
+        <geom type="sphere" size="0.05"/>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+
+def _add_xml(tmp_path: Path, name: str, xml: str) -> None:
+    src = tmp_path / "src" / name
+    src.mkdir(parents=True)
+    (src / "robot.xml").write_text(xml)
+    assert srv.load_model(str(src / "robot.xml"), name)["success"]
+
+
+def _bounds(outline):
+    xs, ys = [p[0] for p in outline], [p[1] for p in outline]
+    return [min(xs), max(xs), min(ys), max(ys)]
+
+
+def test_a_models_footprint_is_the_outline_of_its_geoms_seen_from_above(depot):
+    from mujoco_mcp import scene_compose
+
+    _add_xml(depot, "blocks", BLOCKS)
+    shape = scene_compose.footprint(Path(srv._load_depot()["blocks"]["path"]))
+
+    # The box, where the file puts it; the floor does not count.
+    assert _bounds(shape["outline"]) == pytest.approx([0.8, 1.2, -0.1, 0.1])
+    assert len(shape["outline"]) == 4
+    assert shape["height"] == pytest.approx(0.65)
+
+
+def test_a_footprint_follows_a_turned_part_rather_than_boxing_it_in(depot):
+    from mujoco_mcp import scene_compose
+
+    turned = BLOCKS.replace('size="0.2 0.1 0.1"/>', 'size="0.2 0.1 0.1" euler="0 0 45"/>')
+    _add_xml(depot, "turned", turned)
+    outline = scene_compose.footprint(Path(srv._load_depot()["turned"]["path"]))["outline"]
+
+    reach = 0.3 * math.sqrt(0.5)
+    assert _bounds(outline) == pytest.approx([1 - reach, 1 + reach, -reach, reach], abs=1e-3)
+    # A box around it would have corners; the outline does not reach them.
+    assert all(abs(x - 1) + abs(y) < 0.3 for x, y in outline)
+
+
+def test_a_footprint_is_where_the_robot_lands_in_a_composed_scene(depot):
+    from mujoco_mcp import scene_compose
+
+    _add_xml(depot, "blocks", BLOCKS)
+    outline = scene_compose.footprint(Path(srv._load_depot()["blocks"]["path"]))["outline"]
+
+    model, data = _compiled(
+        srv.compose_scene("scene", [{"model": "blocks", "name": "b", "pos": [2, 1, 0], "yaw": 90}])
+    )
+
+    # Turned a quarter about the file's origin, then moved: (x, y) -> (2 - y, 1 + x).
+    placed = [[2 - y, 1 + x] for x, y in outline]
+    base = data.xpos[_body(model, "b_base")]
+    assert base[:2].tolist() == pytest.approx([2, 2])
+    assert _bounds(placed) == pytest.approx([1.9, 2.1, 1.8, 2.2])
+
+
+def test_a_model_with_nothing_to_show_has_no_footprint(depot):
+    from mujoco_mcp import scene_compose
+
+    _add_xml(
+        depot, "bare", '<mujoco><worldbody><geom type="plane" size="1 1 1"/></worldbody></mujoco>'
+    )
+
+    assert scene_compose.footprint(Path(srv._load_depot()["bare"]["path"])) is None
+
+
+def test_the_backend_serves_the_footprint_of_every_depot_model(depot):
+    from fastapi.testclient import TestClient
+
+    from web_sota.backend.server import app
+
+    _add_xml(depot, "blocks", BLOCKS)
+    _add_robot(depot, "arm")
+    registry = srv._load_depot()
+    registry["gone"] = {"uri": "x", "path": str(depot / "nowhere.xml"), "metadata": {}}
+    srv._save_depot(registry)
+
+    answer = TestClient(app).get("/api/models/footprints").json()["footprints"]
+
+    assert set(answer) == {"blocks", "arm", "gone"}
+    assert _bounds(answer["blocks"]["outline"]) == pytest.approx([0.8, 1.2, -0.1, 0.1])
+    assert len(answer["arm"]["outline"]) >= 3
+    assert answer["gone"] is None
