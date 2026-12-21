@@ -628,7 +628,10 @@ def native_viewer(job_id: str, action: Literal["open", "close", "status"] = "ope
 
     request = uuid.uuid4().hex[:12]
     signal = job_dir / f"viewer_{action}.signal"
-    signal.write_text(request, encoding="utf-8")
+    # Written beside it and renamed: the runner must never find the file before its text.
+    pending = signal.with_name(f"{signal.name}.{request}.tmp")
+    pending.write_text(request, encoding="utf-8")
+    os.replace(pending, signal)
     deadline = time.monotonic() + NATIVE_VIEWER_TIMEOUT
     while time.monotonic() < deadline:
         status = read_status()
