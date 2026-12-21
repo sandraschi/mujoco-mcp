@@ -9,9 +9,16 @@
     Backend = @{
         Kind          = 'uvicorn'
         UvicornTarget = 'web_sota.backend.server:app'
+        # The engine runs .venv\Scripts\python.exe directly and never syncs on its
+        # own, so after a dependency bump the old packages stay and the backend
+        # dies on import. Sync on every start.
+        SyncExtras    = @('dev')
+        SyncOnStart   = $true
         Env           = @{ WEB_PORT = '11046' }
     }
     Frontend = @{
-        Kind = 'none'
+        Kind           = 'vite-bun'
+        PackageManager = 'bun'
+        InstallOnStart = $true
     }
 }
