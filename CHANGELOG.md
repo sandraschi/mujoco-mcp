@@ -11,8 +11,11 @@
 - The 3D Viewer takes the job to show from the address: `/viewer?job=<id>`.
 - `compose_scene`: an unnamed robot whose depot name is not a valid body name (`franka-panda`,
   `2link`) was refused; its default name is now cleaned up (`franka_panda_1`, `m2link1`).
-- The map shows a robot as a marker, not at its real size, and the page does not draw the
-  base model's own contents.
+- The map draws each robot at its real footprint: the convex outline of its geoms in the
+  pose its file starts in, each geom counted by its bounding box (so a mesh counts as the
+  box around it). A depot model used as the base is outlined behind the items, as one
+  convex outline of everything in it. New backend route `GET /api/models/footprints`
+  (outline and height per depot model, kept until the model's file changes).
 
 ### Props and composed scenes (2026-12-21)
 - New tool `compose_scene(name, items, base="empty")`: builds a new depot model from a base

@@ -8,6 +8,7 @@ import {
   fromComposition,
   hexFromRgba,
   loadCatalogue,
+  loadFootprints,
   newItem,
   rgbaFromHex,
   toRequestItems,
@@ -249,7 +250,26 @@ describe("footprint", () => {
     expect(footprint(item)).toEqual({ shape: "rect", cx: 0, cy: 0, w: 2, h: 0 });
   });
 
-  test("a robot is a marker, since its size is not known here", () => {
+  test("a robot whose outline is known is drawn as that outline", () => {
+    const outline = [
+      [-0.28, -0.19],
+      [0.34, -0.19],
+      [0.34, 0.19],
+      [-0.28, 0.19],
+    ];
+
+    expect(footprint(newItem(catalogue, "model", "unitree_go2", []), outline)).toEqual({ shape: "polygon", points: outline });
+  });
+
+  test("an outline with fewer than three points is no outline", () => {
+    expect(footprint(newItem(catalogue, "model", "unitree_go2", []), [[0, 0]]).shape).toBe("marker");
+  });
+
+  test("a prop ignores an outline", () => {
+    expect(footprint(newItem(catalogue, "prop", "ball", []), [[0, 0], [1, 0], [0, 1]]).shape).toBe("circle");
+  });
+
+  test("a robot whose outline is not known is a marker", () => {
     expect(footprint(newItem(catalogue, "model", "unitree_go2", []))).toEqual({ shape: "marker", cx: 0, cy: 0, r: 0.3 });
   });
 });
@@ -326,6 +346,23 @@ describe("backend calls", () => {
     const { fetcher } = fakeFetch({ success: false, error: "nope" });
 
     expect(loadCatalogue(fetcher)).rejects.toThrow("nope");
+  });
+
+  test("loadFootprints gives each model's outline and leaves out those without one", async () => {
+    const { fetcher, calls } = fakeFetch({
+      footprints: { dog: { outline: [[0, 0], [1, 0], [0, 1]], height: 0.5 }, gone: null },
+    });
+
+    const result = await loadFootprints(fetcher);
+
+    expect(calls[0].url).toBe("/api/models/footprints");
+    expect(result).toEqual({ dog: [[0, 0], [1, 0], [0, 1]] });
+  });
+
+  test("loadFootprints gives nothing when the backend cannot answer", async () => {
+    const { fetcher } = fakeFetch({}, 500);
+
+    expect(await loadFootprints(fetcher)).toEqual({});
   });
 
   test("composeScene sends name, base and items to compose_scene", async () => {

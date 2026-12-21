@@ -572,3 +572,61 @@ def compose(
         raise SceneError(f"The scene does not compile: {str(e).strip()}") from e
     (dest / "scene.xml").write_text(xml, encoding="utf-8")
     return {"items": placed, "physics_from": physics_from, "notes": notes}
+
+
+def _hull(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Convex hull, counter-clockwise (Andrew's monotone chain)."""
+    points = sorted(set(points))
+    if len(points) < 3:
+        return points
+
+    def turn(o, a, b) -> float:
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    def half(sequence) -> list[tuple[float, float]]:
+        chain: list[tuple[float, float]] = []
+        for p in sequence:
+            while len(chain) >= 2 and turn(chain[-2], chain[-1], p) <= 1e-12:
+                chain.pop()
+            chain.append(p)
+        return chain[:-1]
+
+    return half(points) + half(reversed(points))
+
+
+def footprint(path: Path) -> dict | None:
+    """A model seen from above, as ``compose`` would drop it in: ``{"outline", "height"}``.
+
+    ``outline`` is the convex outline ``[[x, y], ...]`` of its geoms in the pose its file
+    starts in, in the file's own frame, without its floor. ``height`` is its highest point.
+    None when the model cannot be read or has nothing but a floor. Each geom counts by its
+    bounding box, so the outline of a mesh is that of the box around it.
+    """
+    try:
+        spec = _load(Path(path), f"Model '{Path(path).name}'")
+        _strip_surroundings(spec)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            model = spec.compile()
+    except (SceneError, ValueError, OSError):
+        return None
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+
+    points: list[tuple[float, float]] = []
+    top = 0.0
+    for g in range(model.ngeom):
+        if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_PLANE:
+            continue
+        centre, half = model.geom_aabb[g, :3], model.geom_aabb[g, 3:]
+        rotation = data.geom_xmat[g].reshape(3, 3)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                for sz in (-1, 1):
+                    corner = data.geom_xpos[g] + rotation @ (centre + half * (sx, sy, sz))
+                    points.append((round(float(corner[0]), 3), round(float(corner[1]), 3)))
+                    top = max(top, float(corner[2]))
+    outline = _hull(points)
+    if len(outline) < 3:
+        return None
+    return {"outline": [list(p) for p in outline], "height": round(top, 3)}

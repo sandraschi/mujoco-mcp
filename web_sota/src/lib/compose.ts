@@ -33,7 +33,11 @@ export type RequestItem = Record<string, unknown>;
 // Seen from above, in the item's own frame (before yaw), relative to its origin.
 export type Footprint =
   | { shape: "rect"; cx: number; cy: number; w: number; h: number }
-  | { shape: "circle" | "marker"; cx: number; cy: number; r: number };
+  | { shape: "circle" | "marker"; cx: number; cy: number; r: number }
+  | { shape: "polygon"; points: number[][] };
+
+// A depot model's outline seen from above, in its own file's frame, by model name.
+export type Outlines = Record<string, number[][]>;
 
 type Fetcher = (
   url: string,
@@ -155,9 +159,13 @@ export function fromComposition(stored: RequestItem[], catalogue: Catalogue): Dr
 const num = (value: ParamValue | undefined, fallback: number): number =>
   typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : fallback;
 
-export function footprint(item: DraftItem): Footprint {
+// A robot is drawn as its outline when the backend could work one out, else as a marker.
+export function footprint(item: DraftItem, outline?: number[][]): Footprint {
   const p = item.params;
-  if (item.kind === "model") return { shape: "marker", cx: 0, cy: 0, r: 0.3 };
+  if (item.kind === "model") {
+    if (outline && outline.length >= 3) return { shape: "polygon", points: outline };
+    return { shape: "marker", cx: 0, cy: 0, r: 0.3 };
+  }
   switch (item.what) {
     case "box": {
       const size = Array.isArray(p.size) ? p.size : [0.2, 0.2, 0.2];
@@ -244,6 +252,22 @@ export async function loadCatalogue(fetcher: Fetcher = fetch): Promise<Catalogue
   if (!answer.props || typeof answer.props !== "object")
     throw new Error(typeof answer.error === "string" ? answer.error : "list_props did not answer with props");
   return { props: answer.props as Catalogue["props"] };
+}
+
+// The outlines are a nicety: without them the map falls back to markers.
+export async function loadFootprints(fetcher: Fetcher = fetch): Promise<Outlines> {
+  try {
+    const response = await fetcher("/api/models/footprints");
+    if (!response.ok) return {};
+    const answer = (await response.json()) as { footprints?: Record<string, { outline?: number[][] } | null> };
+    const outlines: Outlines = {};
+    for (const [name, shape] of Object.entries(answer.footprints ?? {})) {
+      if (shape?.outline && shape.outline.length >= 3) outlines[name] = shape.outline;
+    }
+    return outlines;
+  } catch {
+    return {};
+  }
 }
 
 export type ComposeResult = { ok: boolean; error: string; answer: Record<string, unknown> | null };

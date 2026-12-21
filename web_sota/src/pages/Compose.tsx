@@ -9,7 +9,9 @@ import {
   fromComposition,
   hexFromRgba,
   loadCatalogue,
+  loadFootprints,
   newItem,
+  type Outlines,
   type ParamValue,
   type RequestItem,
   rgbaFromHex,
@@ -66,10 +68,13 @@ function SceneMap(props: {
   items: DraftItem[];
   selectedId: number | null;
   half: number;
+  outlines: Outlines;
+  // The outline of a depot model used as the base, drawn behind the items.
+  baseOutline?: number[][];
   onSelect: (id: number | null) => void;
   onMove: (id: number, x: number, y: number) => void;
 }) {
-  const { items, selectedId, half, onSelect, onMove } = props;
+  const { items, selectedId, half, outlines, baseOutline, onSelect, onMove } = props;
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ id: number; dx: number; dy: number } | null>(null);
 
@@ -114,8 +119,21 @@ function SceneMap(props: {
       <title>Top view of the scene. Drag an item to move it.</title>
       <g transform="scale(1,-1)" strokeWidth={1}>
         {lines}
+        {baseOutline && (
+          <polygon
+            points={baseOutline.map((p) => p.join(",")).join(" ")}
+            fill="#64748b"
+            fillOpacity={0.15}
+            stroke="#94a3b8"
+            strokeDasharray="6 4"
+            vectorEffect="non-scaling-stroke"
+            pointerEvents="none"
+            data-testid="compose-map-base"
+          />
+        )}
         {items.map((item) => {
-          const shape = footprint(item);
+          const shape = footprint(item, item.kind === "model" ? outlines[item.what] : undefined);
+          const reach = shape.shape === "rect" || shape.shape === "polygon" ? 0 : shape.r;
           const selected = item.id === selectedId;
           const fill = item.rgba ? hexFromRgba(item.rgba) : "#22d3ee";
           const stroke = selected ? "#22d3ee" : "#e2e8f0";
@@ -124,6 +142,7 @@ function SceneMap(props: {
             fillOpacity: item.kind === "model" ? 0.25 : 0.75,
             stroke,
             strokeWidth: selected ? 2.5 : 1,
+            strokeLinejoin: "round" as const,
             vectorEffect: "non-scaling-stroke" as const,
           };
           const grab = Math.max(half / 40, 0.08);
@@ -162,17 +181,23 @@ function SceneMap(props: {
                     fill="transparent"
                   />
                 </>
+              ) : shape.shape === "polygon" ? (
+                <>
+                  <polygon points={shape.points.map((p) => p.join(",")).join(" ")} {...common} />
+                  {/* The outline may lie away from the origin, which must stay catchable too. */}
+                  <circle cx={0} cy={0} r={grab} fill="transparent" />
+                </>
               ) : (
-                <circle cx={shape.cx} cy={shape.cy} r={shape.r} {...common} />
-              )}
-              {shape.shape !== "rect" && (
-                <circle cx={shape.cx} cy={shape.cy} r={Math.max(shape.r, grab)} fill="transparent" />
+                <>
+                  <circle cx={shape.cx} cy={shape.cy} r={shape.r} {...common} />
+                  <circle cx={shape.cx} cy={shape.cy} r={Math.max(shape.r, grab)} fill="transparent" />
+                </>
               )}
               {/* Which way the item faces: +x of its own frame. */}
               <line
                 x1={0}
                 y1={0}
-                x2={Math.max(grab * 2.5, shape.shape === "rect" ? 0 : shape.r)}
+                x2={Math.max(grab * 2.5, reach)}
                 y2={0}
                 stroke={stroke}
                 strokeWidth={selected ? 2.5 : 1.5}
@@ -221,12 +246,15 @@ export default function Compose() {
   const [built, setBuilt] = useState<Built | null>(null);
   const [starting, setStarting] = useState(false);
   const [jobId, setJobId] = useState("");
+  const [outlines, setOutlines] = useState<Outlines>({});
 
   const fetchModels = useCallback(async () => {
     const r = await fetch("/api/models");
     if (!r.ok) throw new Error(`Backend answered ${r.status}`);
     const d = await r.json();
     setModels(d.models || {});
+    // Not awaited: the first answer compiles every model, and the page works without it.
+    loadFootprints().then(setOutlines);
   }, []);
 
   useEffect(() => {
@@ -414,6 +442,8 @@ export default function Compose() {
             items={items}
             selectedId={selectedId}
             half={half}
+            outlines={outlines}
+            baseOutline={base === "empty" ? undefined : outlines[base]}
             onSelect={setSelectedId}
             onMove={(id, x, y) => {
               const item = items.find((it) => it.id === id);
@@ -628,8 +658,10 @@ export default function Compose() {
               </div>
               {selected.kind === "model" && (
                 <p className="text-xs text-slate-300">
-                  A robot's position is an offset from where its own file places it, so z = 0 keeps its own height. The
-                  marker on the map is not its real size.
+                  A robot's position is an offset from where its own file places it, so z = 0 keeps its own height.{" "}
+                  {outlines[selected.what]
+                    ? "The outline on the map is the robot in its starting pose, each part counted by the box around it."
+                    : "No outline could be worked out for this model, so the marker on the map is not its real size."}
                 </p>
               )}
               {spec && (
