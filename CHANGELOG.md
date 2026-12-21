@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Compose page in the webapp (2026-12-21)
+- New page **Compose** (`/compose`): a top view of the scene where props and depot robots
+  are added, dragged into place (5 cm snap) and edited (name, position, yaw, mass, colour,
+  fixed, and each prop's own sizes). It builds through `compose_scene`, shows the result
+  with any physics notes, starts the scene as a simulation and links to it in the 3D Viewer.
+  A scene built earlier can be loaded back from the depot and rebuilt under its name.
+- The 3D Viewer takes the job to show from the address: `/viewer?job=<id>`.
+- `compose_scene`: an unnamed robot whose depot name is not a valid body name (`franka-panda`,
+  `2link`) was refused; its default name is now cleaned up (`franka_panda_1`, `m2link1`).
+- The map shows a robot as a marker, not at its real size, and the page does not draw the
+  base model's own contents.
+
 ### Props and composed scenes (2026-12-21)
 - New tool `compose_scene(name, items, base="empty")`: builds a new depot model from a base
   plus props and depot robots, since a running sim cannot take new objects. Robots keep

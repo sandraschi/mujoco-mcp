@@ -12,7 +12,7 @@
 
 mujoco-mcp exposes the MuJoCo physics engine as an MCP server. Load any MJCF model (with its includes and meshes; a URDF is fetched with the meshes it references), start and stop simulations, read full state (positions, velocities, body poses, sensors), apply joint torques or position targets, and export render frames. The server manages a model depot, a job queue, and a per-job state machine so agents can run concurrent or sequential sims without collision. When MuJoCo is not installed the server still starts (`status: "degraded"`, `mujoco_available: false`) and the dashboard shows **MOCK** sample data (Joe Mocky / Sandra Mockinger) until you `uv sync` + MSVC fix.
 
-**New in 0.3.0:** Real-Time 3D WebGL Viewer with WebSocket state streaming, Trajectory Recorder + Timeline Playback, Population Runner for parallel parameter sweeps, Gestural MJCF Editor with TransformControls, RL Training Playground (PPO/SAC via stable-baselines3), plus two MuJoCo-specific pages (MuJoCo & Fleet) in the 16-page dashboard.
+**New in 0.3.0:** Real-Time 3D WebGL Viewer with WebSocket state streaming, Trajectory Recorder + Timeline Playback, Population Runner for parallel parameter sweeps, Gestural MJCF Editor with TransformControls, RL Training Playground (PPO/SAC via stable-baselines3), plus two MuJoCo-specific pages (MuJoCo & Fleet) in the 18-page dashboard.
 
 ## Table of Contents
 
@@ -227,7 +227,7 @@ All 24 tools are annotated with READ_ONLY or MUTATING for agent safety.
 
 ## Web Dashboard
 
-16-page React + Vite + Three.js dashboard at `http://localhost:11047`:
+18-page React + Vite + Three.js dashboard at `http://localhost:11047`:
 
 | Page | Features |
 |------|----------|
@@ -243,6 +243,7 @@ All 24 tools are annotated with READ_ONLY or MUTATING for agent safety.
 | **Editor** | Drag-and-drop MJCF model builder with add/delete bodies, TransformControls, MJCF export |
 | **RL** | Train PPO/SAC policies on loaded models, algorithm/timestep config, training status |
 | **Models** | Load from URL/path, list with metadata, two tabs: Local Depot + MuJoCo Menagerie browser with search and one-click download |
+| **Compose** | Top-view scene builder: add props and depot robots, drag them into place, edit sizes/mass/colour, build with `compose_scene`, start the scene and open it in the 3D Viewer; reloads scenes built earlier |
 | **Skills** | Browse and load the MuJoCo expert skill for agent guidance |
 | **Logging** | Log viewer with filters, tail mode, export JSON/CSV |
 | **LLM** | Chat with 4 personalities (Research Assistant, Expert Reviewer, Quick Summarizer, Custom), localStorage history persistence (100-msg cap), Export .txt, Clear — backed by `store/llm.ts` Zustand |
@@ -281,7 +282,7 @@ MCP Client  ──►  mujoco-mcp (FastMCP 4.2)
 
 Desktop:  Tauri Shell ──► FastAPI Backend (11046)  — web_sota.backend.server:app
                                   │
-                          React Frontend (11047) — Three.js + 16 pages (MuJoCo + Fleet are the new engine/fleet deep dives)
+                          React Frontend (11047) — Three.js + 18 pages (MuJoCo + Fleet are the new engine/fleet deep dives)
 ```
 
 ## Documentation

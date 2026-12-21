@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BrowserRouter, NavLink, Route, Routes } from "react-router-dom";
 import FloatingChat from "./components/FloatingChat";
 import { useZoom } from "./lib/use-zoom";
+import Compose from "./pages/Compose";
 import Dashboard from "./pages/Dashboard";
 import Fleet from "./pages/Fleet";
 import Help from "./pages/Help";
@@ -33,6 +34,7 @@ const navItems = [
   { to: "/editor", label: "Editor", icon: "\u{270F}" },
   { to: "/rl", label: "RL", icon: "\u{1F9E9}" },
   { to: "/models", label: "Models", icon: "\u{1F4E6}" },
+  { to: "/compose", label: "Compose", icon: "\u{1F9F1}" },
   { to: "/skills", label: "Skills", icon: "\u{1F4D6}" },
   { to: "/logging", label: "Logging", icon: "\u{1F4CA}" },
   { to: "/llm", label: "LLM", icon: "\u{1F916}" },
@@ -116,6 +118,7 @@ export default function App() {
             <Route path="/editor" element={<ModelEditor />} />
             <Route path="/rl" element={<RLPlayground />} />
             <Route path="/models" element={<Models />} />
+            <Route path="/compose" element={<Compose />} />
             <Route path="/skills" element={<Skills />} />
             <Route path="/logging" element={<Logging />} />
             <Route path="/llm" element={<LLM />} />

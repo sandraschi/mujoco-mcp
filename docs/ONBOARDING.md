@@ -2,7 +2,7 @@
 
 ## What this is for
 
-MuJoCo physics for the fleet: load any MJCF/URDF robot model and run crash-isolated simulations from Claude/Cursor or the 16-page dashboard (3D Viewer, Trajectory, Population, Editor, RL). Built for VLA policy prototyping, contact-rich manipulation (grasping/stacking), and legged locomotion on a CPU laptop — no ROS, no Docker, no GPU required. This MCP does **not** do photoreal rendering, lidar/camera noise, or outdoor terrain; for those use `gazebo-mcp` or `isaac-mcp` instead.
+MuJoCo physics for the fleet: load any MJCF/URDF robot model and run crash-isolated simulations from Claude/Cursor or the 18-page dashboard (3D Viewer, Trajectory, Population, Editor, RL). Built for VLA policy prototyping, contact-rich manipulation (grasping/stacking), and legged locomotion on a CPU laptop — no ROS, no Docker, no GPU required. This MCP does **not** do photoreal rendering, lidar/camera noise, or outdoor terrain; for those use `gazebo-mcp` or `isaac-mcp` instead.
 
 ## Cost and accounts (money / CC)
 
