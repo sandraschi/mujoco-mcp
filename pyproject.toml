@@ -32,7 +32,20 @@ rl = [
     "stable-baselines3>=2.6",
     "sb3-contrib>=2.6",
     "tensorboard>=2.18",
+    # Named here only so the source below applies: uv sources do not reach
+    # packages that come in through another package.
+    "torch>=2.12",
 ]
+
+# On Windows PyPI's torch is CPU-only. Take the CUDA 13.2 build from PyTorch's
+# own index there. Linux keeps PyPI's wheel, which already has CUDA; macOS has none.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
 
 [build-system]
 requires = ["hatchling"]
