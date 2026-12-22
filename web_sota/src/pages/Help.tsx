@@ -29,6 +29,8 @@ const TOOLS = [
   { name: "run_population", desc: "Launch N parallel sims with parameter sweeps", group: "Population" },
   { name: "population_results", desc: "Aggregate results from population sims", group: "Population" },
   { name: "train_policy", desc: "Train PPO/SAC policy via stable-baselines3", group: "RL" },
+  { name: "gpu_status", desc: "What holds the GPU: free memory, programs, loaded Ollama models", group: "GPU" },
+  { name: "free_gpu", desc: "Unload Ollama models and end named programs before training", group: "GPU" },
   { name: "shutdown_server", desc: "Gracefully shut down the server (confirm=True)", group: "Server" },
 ];
 

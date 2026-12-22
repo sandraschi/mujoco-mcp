@@ -1,6 +1,6 @@
 # mujoco-mcp Tool Reference
 
-24 tools: 12 simulation lifecycle + 5 AI workflow + 2 trajectory + 2 population + 2 RL + 1 server.
+26 tools: 12 simulation lifecycle + 5 AI workflow + 2 trajectory + 2 population + 2 RL + 2 GPU + 1 server.
 
 ---
 
@@ -621,3 +621,34 @@ shutdown_server(confirm=True)
 ```
 
 **State machine effect:** Terminates running jobs, then exits the server.
+
+---
+
+## GPU Tools
+
+Only RL training and rendering use the GPU; physics runs on the CPU. These two tools show what
+else is on the card and clear it before a training run. The RL page of the dashboard has a panel
+for both.
+
+### gpu_status
+
+**Description:** The card (memory used/free, load, temperature), the programs holding its memory
+(largest first, those under 100 MiB left out) and the models Ollama has loaded. Read-only.
+
+Each holder has a `kind`: `ollama` (cleared by unloading), `system` (desktop compositor and the
+like), `mujoco` (this server's own processes) or `app`. Only `app` has `can_end: true`.
+
+On Windows the per-process memory comes from the `GPU Process Memory` performance counters
+(nvidia-smi cannot report it there); the call takes two to three seconds.
+
+### free_gpu
+
+**Description:** Unloads Ollama's models and ends the programs named. Marked destructive.
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| unload_ollama | bool | No | Unload every model Ollama holds in memory (default true). Ollama loads a model again at its next request |
+| end_pids | list[int] | No | pids from `gpu_status` to end. A pid is refused unless it is listed there with `can_end: true`. The program is closed without saving |
+
+**Returns:** `unloaded`, `unload_failed`, `ended`, `refused` (pid and reason), `freed_mib`, and the
+status `before` and `after`.

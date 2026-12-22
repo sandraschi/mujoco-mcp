@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### GPU panel and tools (2026-12-22)
+- `gpu_status` and `free_gpu` (26 tools): see what holds the GPU and clear it before RL
+  training. Unloads Ollama's models; ends a program only when its pid is named, it holds GPU
+  memory, and it is not a system process, Ollama or one of this server's own.
+- RL page: a GPU panel with free memory, the holders, "Unload" for Ollama and a two-click
+  "End" per program.
+
 ### CUDA torch on Windows (2026-12-22)
 - The `rl` group now names `torch` and takes it from PyTorch's CUDA 13.2 index on Windows
   (`[tool.uv.sources]`), where PyPI's wheel is CPU-only. Linux and macOS keep PyPI's wheel.

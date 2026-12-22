@@ -1731,6 +1731,59 @@ async def show_jobs_card() -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# GPU
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool(annotations=_READ_ONLY)
+def gpu_status() -> dict:
+    """Show the GPU: memory used and free, and which programs hold it.
+
+    Only RL training and rendering use the GPU; physics runs on the CPU. Call this before
+    train_policy to see whether other programs (a loaded Ollama model, other servers) are
+    in the way, then free_gpu to clear them.
+
+    ## Return
+    {"success": bool, "available": bool, "name": str, "utilization": int,
+     "memory_used_mib": int, "memory_total_mib": int, "memory_free_mib": int,
+     "holders": [{"pid", "label", "memory_mib", "kind", "can_end", "why_not"}],
+     "ollama_models": [{"name", "vram_mib"}], "note": str}
+    kind is "ollama", "system", "mujoco" (this server's own) or "app"; only "app" can be ended.
+
+    ## Examples
+    gpu_status()
+    """
+    from mujoco_mcp import gpu
+
+    return {"success": True, **gpu.status()}
+
+
+@mcp.tool(annotations=_DESTRUCTIVE)
+def free_gpu(unload_ollama: bool = True, end_pids: list[int] | None = None) -> dict:
+    """Free GPU memory: unload Ollama's models and end the programs named.
+
+    Unloading is harmless: Ollama loads a model again at its next request. Ending a program
+    is not - it is closed without saving, so name a pid only when the user asked for it.
+    A pid is refused unless gpu_status lists it with can_end true.
+
+    ## Args
+    unload_ollama: Unload every model Ollama has in memory. Default True.
+    end_pids: pids from gpu_status to end. Default none.
+
+    ## Return
+    {"success": bool, "unloaded": [str], "unload_failed": [str], "ended": [int],
+     "refused": [{"pid", "reason"}], "freed_mib": int, "before": {...}, "after": {...}}
+
+    ## Examples
+    free_gpu()
+    free_gpu(unload_ollama=False, end_pids=[16232])
+    """
+    from mujoco_mcp import gpu
+
+    return gpu.free(unload_ollama=unload_ollama, end_pids=end_pids)
+
+
 @mcp.tool(annotations=_DESTRUCTIVE)
 def shutdown_server(confirm: bool = False) -> dict:
     """Gracefully shut down the mujoco-mcp server process.

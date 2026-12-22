@@ -28,6 +28,7 @@ READ_ONLY = {
     "list_trajectories",
     "population_results",
     "training_status",
+    "gpu_status",
 }
 
 
@@ -45,10 +46,10 @@ def _hint(tool, name: str):
     return (tool.annotations.model_dump(by_alias=True) if tool.annotations else {}).get(name)
 
 
-def test_the_24_tools_and_3_cards_are_listed():
+def test_the_26_tools_and_3_cards_are_listed():
     tools = _run(_tools())
     cards = {n for n in tools if n.startswith("show_")}
-    assert len(cards) == 3 and len(tools) - len(cards) == 24
+    assert len(cards) == 3 and len(tools) - len(cards) == 26
 
 
 def test_read_only_tools_say_so():
@@ -62,10 +63,11 @@ def test_tools_that_change_things_are_marked_as_not_read_only():
     assert {n for n in mutating if _hint(tools[n], "readOnlyHint") is False} == mutating
 
 
-def test_only_shutdown_is_marked_destructive():
+def test_only_shutdown_and_free_gpu_are_marked_destructive():
     tools = _run(_tools())
     assert {n for n, t in tools.items() if _hint(t, "destructiveHint") is True} == {
-        "shutdown_server"
+        "shutdown_server",
+        "free_gpu",
     }
 
 

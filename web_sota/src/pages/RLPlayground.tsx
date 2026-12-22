@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import GpuPanel from "../components/GpuPanel";
 
 export default function RLPlayground() {
   const [models, setModels] = useState<string[]>([]);
@@ -76,6 +77,8 @@ export default function RLPlayground() {
   return (
     <div className="max-w-4xl" data-testid="rl-page">
       <h1 className="text-2xl font-bold mb-6">RL Training Playground</h1>
+
+      <GpuPanel />
 
       <div className="bg-slate-800 rounded-xl p-5 border border-slate-700 space-y-4 mb-6" data-testid="rl-config">
         <div className="grid grid-cols-4 gap-4">
