@@ -284,6 +284,39 @@ def _disk_job_state(job_dir: Path) -> str:
     return "running" if age < _HEARTBEAT_SECONDS else "dead"
 
 
+_STATE_READ_TRIES = 10
+_STATE_READ_PAUSE = 0.02
+
+
+class StateUnreadable(Exception):
+    """state.json is there but could not be read, after several tries."""
+
+
+def _read_state(job_dir: Path) -> dict | None:
+    """A job's latest state, or None when it has written none yet.
+
+    The runner replaces state.json by rename. On Windows an open that lands on that instant
+    is refused, and a file from an older runner can be caught half-written; both pass within
+    milliseconds, so the read is tried again before giving up.
+    """
+    path = job_dir / "state.json"
+    for _ in range(_STATE_READ_TRIES):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        except (PermissionError, json.JSONDecodeError):
+            time.sleep(_STATE_READ_PAUSE)
+    raise StateUnreadable(f"{path} could not be read")
+
+
+def _read_state_or_empty(job_dir: Path) -> dict:
+    try:
+        return _read_state(job_dir) or {}
+    except StateUnreadable:
+        return {}
+
+
 def _stop_orphan(job_id: str) -> dict:
     """Stop a runner started by an earlier server process: it polls for stop.signal itself."""
     job_dir = JOBS_DIR / job_id
@@ -357,11 +390,15 @@ def get_state(job_id: str) -> dict:
     ## Examples
     get_state(job_id="abc12345")
     """
-    state_path = JOBS_DIR / job_id / "state.json"
-    if not state_path.exists():
+    try:
+        state = _read_state(JOBS_DIR / job_id)
+    except StateUnreadable:
+        return {
+            "success": False,
+            "error": f"The state of job '{job_id}' could not be read just now; try again",
+        }
+    if state is None:
         return {"success": False, "error": f"No state data for job '{job_id}'"}
-
-    state = json.loads(state_path.read_text())
     return {"success": True, "job_id": job_id, **state}
 
 
@@ -843,9 +880,8 @@ async def natural_language_control(
     """
     job_dir = _job_dir_for(job_id)
     meta_path = job_dir / "metadata.json"
-    state_path = job_dir / "state.json"
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
-    state = json.loads(state_path.read_text()) if state_path.exists() else {}
+    state = _read_state_or_empty(job_dir)
 
     nl_prompt = f"""You are a robot control engineer. The robot has these actuators:
 {json.dumps(meta.get("actuator_names", []), indent=2)}
@@ -901,9 +937,8 @@ async def analyze_sim_state(job_id: str, ctx: Context) -> dict | mcp_types.Input
     """
     job_dir = _job_dir_for(job_id)
     meta_path = job_dir / "metadata.json"
-    state_path = job_dir / "state.json"
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
-    state = json.loads(state_path.read_text()) if state_path.exists() else {}
+    state = _read_state_or_empty(job_dir)
 
     if not state:
         return {"success": False, "message": f"No state data found for job {job_id}."}
@@ -1387,10 +1422,7 @@ def population_results(job_ids: list) -> dict:
             continue
         completed = (job_dir / "completed.txt").exists()
         error = (job_dir / "error.txt").exists()
-        state = {}
-        state_path = job_dir / "state.json"
-        if state_path.exists():
-            state = json.loads(state_path.read_text())
+        state = _read_state_or_empty(job_dir)
         sweep = {}
         sweep_path = job_dir / "sweep.json"
         if sweep_path.exists():
