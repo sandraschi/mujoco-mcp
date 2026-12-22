@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### CUDA torch on Windows (2026-12-22)
+- The `rl` group now names `torch` and takes it from PyTorch's CUDA 13.2 index on Windows
+  (`[tool.uv.sources]`), where PyPI's wheel is CPU-only. Linux and macOS keep PyPI's wheel.
+  `uv.lock` therefore holds two torch versions: PyPI's for Linux/macOS and the `+cu132`
+  build for Windows.
+- `fleet-start.config.ps1` syncs the `rl` group too, so a start no longer uninstalls it.
+
 ### Compose page in the webapp (2026-12-21)
 - New page **Compose** (`/compose`): a top view of the scene where props and depot robots
   are added, dragged into place (5 cm snap) and edited (name, position, yaw, mass, colour,
