@@ -2,7 +2,7 @@
 
 ## What this is
 General-purpose MuJoCo physics simulation via MCP. Load any MJCF/XML model,
-control it, monitor state — all through MCP tools. 24 tools total (12 sim + 5 AI + 2 trajectory + 2 population + 2 RL + 1 server).
+control it, monitor state — all through MCP tools. 26 tools total (12 sim + 5 AI + 2 trajectory + 2 population + 2 RL + 2 GPU + 1 server).
 
 ## Key paths
 - `src/mujoco_mcp/server.py` — the MCP tools
@@ -12,6 +12,8 @@ control it, monitor state — all through MCP tools. 24 tools total (12 sim + 5 
 - `web_sota/backend/server.py` — FastAPI backend (port 11046)
 - `web_sota/src/` — React frontend (port 11047)
 - `web_sota/src/pages/Compose.tsx` + `web_sota/src/lib/compose.ts` — the scene composer page; its logic (drafts, footprints, request building) is in the lib and tested with bun
+- `src/mujoco_mcp/gpu.py` — `gpu_status` / `free_gpu`: what holds the GPU, unloading Ollama models, ending named programs (never system processes or our own)
+- `web_sota/src/components/GpuPanel.tsx` + `web_sota/src/lib/gpu.ts` — the GPU panel on the RL page
 - `models/` — loaded MJCF model depot
 - `jobs/` — sim job state/control dirs
 

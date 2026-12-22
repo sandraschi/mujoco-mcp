@@ -175,7 +175,7 @@ See also the **Fleet** page in the dashboard (live links to each) and the **MuJo
 
 ## Tools
 
-All 24 tools are annotated with READ_ONLY or MUTATING for agent safety.
+All 26 tools are annotated with READ_ONLY or MUTATING for agent safety.
 
 ### Sim Tools (9)
 | Tool | Annotation | Description |
@@ -291,7 +291,7 @@ Desktop:  Tauri Shell ──► FastAPI Backend (11046)  — web_sota.backend.se
 |-----|----------|
 | `docs/CONFIGURATION.md` | Env vars, ports (11046/11047), CORS, Vite proxy, fleet launcher |
 | `docs/ONBOARDING.md` | Wrappee/account flow, costs, pitfalls, sanity check — big red **Start MuJoCo Quickstart** CTA on Dashboard (`data-testid="onboarding-cue"`) |
-| `docs/TOOLS.md` | Full reference for all 24 tools with inputs, outputs, examples |
+| `docs/TOOLS.md` | Full reference for all 26 tools with inputs, outputs, examples |
 | `docs/SETUP.md` | Installation, configuration, MuJoCo Menagerie setup, troubleshooting |
 | `docs/ARCHITECTURE.md` | State machine design, job lifecycle, worker pool |
 | `docs/MUJOCO_VS_OTHERS.md` | Full comparison matrix, decision flowchart, MJCF vs URDF |
