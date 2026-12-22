@@ -12,7 +12,10 @@
         # The engine runs .venv\Scripts\python.exe directly and never syncs on its
         # own, so after a dependency bump the old packages stay and the backend
         # dies on import. Sync on every start.
-        SyncExtras    = @('dev')
+        # 'rl' is in the list so the sync does not uninstall the RL packages
+        # (gymnasium, stable-baselines3, torch) that train_policy needs. Both are
+        # dependency groups: the engine tries --extra first and then --group.
+        SyncExtras    = @('dev', 'rl')
         SyncOnStart   = $true
         Env           = @{ WEB_PORT = '11046' }
     }
