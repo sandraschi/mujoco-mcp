@@ -1,7 +1,7 @@
 # mujoco-mcp — Status
 
 **Version:** 0.3.0
-**Updated:** 2026-12-20
+**Updated:** 2026-12-22
 
 ## Build Gates
 
@@ -10,8 +10,8 @@
 | `ruff check src/ web_sota/backend/` | ✅ 0 errors |
 | `ruff format --check` | ✅ clean |
 | `tsc --noEmit` | ✅ 0 errors |
-| `uv run pytest tests/ -q` | ✅ 167 pass on MuJoCo 4.2.0 and FastMCP 4.2 (Linux, 2026-12-20; Windows runs in CI) |
-| `bun test tests` (web_sota) | ✅ 23 pass (viewer frame conversion, geometry, asset decoding) |
+| `uv run pytest tests/ -q` | ✅ 256 pass, 2 skipped (Linux-only) on Windows 11, 2026-12-22 |
+| `bun test tests` (web_sota) | ✅ 88 pass (2026-12-22) |
 | `bun run build` (Vite) | ✅ built, CSS 24.3 kB (Tailwind active) |
 | `bunx @biomejs/biome check src/` | ✅ clean |
 

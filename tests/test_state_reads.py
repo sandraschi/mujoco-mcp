@@ -26,13 +26,13 @@ def job(tmp_path, monkeypatch):
     return job_dir
 
 
-def _refuse_state_reads(monkeypatch, times: int) -> list[int]:
-    """state.json cannot be opened for the next ``times`` tries, as during a rename on Windows."""
+def _refuse_state_reads(monkeypatch, times: int, name: str = "state.json") -> list[int]:
+    """``name`` cannot be opened for the next ``times`` tries, as during a rename on Windows."""
     refused = [0]
     read_text = Path.read_text
 
     def busy_read_text(self, *args, **kwargs):
-        if self.name == "state.json" and refused[0] < times:
+        if self.name == name and refused[0] < times:
             refused[0] += 1
             raise PermissionError(13, "Permission denied", str(self))
         return read_text(self, *args, **kwargs)
@@ -81,6 +81,28 @@ def test_get_state_says_so_when_the_file_stays_unreadable(job, monkeypatch):
     _refuse_state_reads(monkeypatch, times=10_000)
 
     result = srv.get_state("job1")
+
+    assert result["success"] is False
+    assert "could not be read" in result["error"]
+
+
+def test_training_status_reads_again_when_the_file_is_busy_for_a_moment(job, monkeypatch):
+    (job / "rl_status.json").write_text(json.dumps({"state": "running", "timesteps_done": 500}))
+    refused = _refuse_state_reads(monkeypatch, times=2, name="rl_status.json")
+
+    result = srv.training_status("job1")
+
+    assert result["success"] is True
+    assert result["timesteps_done"] == 500
+    assert refused[0] == 2
+
+
+def test_training_status_says_so_when_the_file_stays_unreadable(job, monkeypatch):
+    monkeypatch.setattr(srv, "_STATE_READ_PAUSE", 0.001)
+    (job / "rl_status.json").write_text("{}")
+    _refuse_state_reads(monkeypatch, times=10_000, name="rl_status.json")
+
+    result = srv.training_status("job1")
 
     assert result["success"] is False
     assert "could not be read" in result["error"]

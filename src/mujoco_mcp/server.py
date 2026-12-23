@@ -289,17 +289,17 @@ _STATE_READ_PAUSE = 0.02
 
 
 class StateUnreadable(Exception):
-    """state.json is there but could not be read, after several tries."""
+    """A job's JSON file is there but could not be read, after several tries."""
 
 
-def _read_state(job_dir: Path) -> dict | None:
-    """A job's latest state, or None when it has written none yet.
+def _read_state(job_dir: Path, name: str = "state.json") -> dict | None:
+    """A job's latest state (or its file ``name``), or None when it has written none yet.
 
-    The runner replaces state.json by rename. On Windows an open that lands on that instant
+    The writers replace these files by rename. On Windows an open that lands on that instant
     is refused, and a file from an older runner can be caught half-written; both pass within
     milliseconds, so the read is tried again before giving up.
     """
-    path = job_dir / "state.json"
+    path = job_dir / name
     for _ in range(_STATE_READ_TRIES):
         try:
             return json.loads(path.read_text(encoding="utf-8"))
@@ -1560,13 +1560,12 @@ def training_status(job_id: str) -> dict:
     """
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", job_id or ""):
         return {"success": False, "error": f"Invalid job id '{job_id}'"}
-    status_path = JOBS_DIR / job_id / "rl_status.json"
-    if not status_path.exists():
-        return {"success": False, "error": f"No training job '{job_id}'"}
     try:
-        status = json.loads(status_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError) as e:
+        status = _read_state(JOBS_DIR / job_id, "rl_status.json")
+    except (StateUnreadable, OSError) as e:
         return {"success": False, "error": f"Status not readable: {e}"}
+    if status is None:
+        return {"success": False, "error": f"No training job '{job_id}'"}
     return {"success": True, "job_id": job_id, **status}
 
 

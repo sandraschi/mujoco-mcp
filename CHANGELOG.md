@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Reads refused by Windows, and Windows checks (2026-12-22)
+- `training_status` reported a healthy training run as unreadable when a poll landed on the
+  instant the trainer replaces `rl_status.json`. It now reads again, as `get_state` does.
+- The 3D viewer's stream skipped a state whose read was refused (for good, if it was the last
+  one) and ended when the refusal hit the file's `stat`. It now reads again in both cases.
+- `MUJOCO_LOG.TXT` is no longer tracked: MuJoCo appends to it on every test run.
+- Checked on Windows 11 with an RTX 4090: `free_gpu`'s end action on a CUDA process (979 MiB
+  freed, a system process refused), its Ollama unload step on one model, and `native_viewer`
+  (open, close, reopen; closing the window by hand leaves the sim running).
+
 ### GPU panel and tools (2026-12-22)
 - `gpu_status` and `free_gpu` (26 tools): see what holds the GPU and clear it before RL
   training. Unloads Ollama's models; ends a program only when its pid is named, it holds GPU

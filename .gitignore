@@ -8,6 +8,7 @@ node_modules/
 web_sota/dist/
 logs/
 *.log
+MUJOCO_LOG.TXT
 *.bak
 *.bak.*
 *.mcpb

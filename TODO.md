@@ -4,10 +4,10 @@ All previously-listed items completed as of 2026-07-04. Defect pass and MuJoCo 4
 
 ## Future Ideas
 
-- [ ] **Nightly CI** — scheduled runs to catch regressions from dependency updates
-- [ ] **`ty` in CI** — Astral type checker, add as dev dep with `continue-on-error: true` until clean
+- [x] **Nightly CI** - daily scheduled run in `ci.yml`
+- [x] **`ty` in CI** - runs in `ci.yml`
 - [ ] **Windows arm64 NSIS build** — target for Surface Pro / ARM laptops
-- [ ] **Scene composition** — props depot and `spawn_object` / `attach_robot` via `MjSpec`
+- [x] **Scene composition** - `list_props` and `compose_scene` (2026-12-21)
 - [ ] **Sim control** — reset, pause, single-step, keyframes, set qpos, external forces, contact list
 - [ ] **Top-down view** — orthographic camera with robot poses and trails
 - [ ] **Sim recording/replay** — record state trace for offline analysis

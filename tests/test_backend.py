@@ -1,10 +1,12 @@
 """Tests for mujoco-mcp FastAPI backend routes."""
 
+import asyncio
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+import pytest
 from fastapi.testclient import TestClient
 
 from web_sota.backend.server import app
@@ -143,6 +145,41 @@ class TestSimStream:
         with client.websocket_connect("/ws/sim/abc123") as ws:
             kinds = [ws.receive_json()["type"] for _ in range(3)]
             assert kinds == ["meta", "state", "done"]
+
+    @pytest.mark.parametrize("refused_call", ["read_text", "stat"])
+    def test_last_state_is_sent_when_windows_refuses_the_file_for_a_moment(
+        self, tmp_path, monkeypatch, refused_call
+    ):
+        """The runner replaces state.json by rename; an open at that instant is refused."""
+        job = self._job(tmp_path, monkeypatch)
+        (job / "completed.txt").write_text("completed at step 0")
+        refused = [0]
+        original = getattr(Path, refused_call)
+
+        def busy(self, *args, **kwargs):
+            if self.name == "state.json" and refused[0] < 2:
+                refused[0] += 1
+                raise PermissionError(13, "Permission denied", str(self))
+            return original(self, *args, **kwargs)
+
+        # Driven directly: with the test client, a stream that dies early hangs the test.
+        import web_sota.backend.routes.sim_ws as sim_ws
+
+        sent = []
+
+        class Socket:
+            async def accept(self):
+                pass
+
+            async def send_json(self, message):
+                sent.append(message["type"])
+
+            async def receive_text(self):
+                await asyncio.Event().wait()
+
+        monkeypatch.setattr(Path, refused_call, busy)
+        asyncio.run(asyncio.wait_for(sim_ws.sim_state_stream(Socket(), "abc123"), timeout=5))
+        assert sent == ["meta", "state", "done"]
 
 
 class TestSpaFallback:

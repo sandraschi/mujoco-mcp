@@ -12,6 +12,26 @@ _JOBS_DIR = _REPO_ROOT / "jobs"
 router = APIRouter()
 
 
+async def _read_if_changed(path: Path, last_mtime: float) -> tuple[dict | None, float]:
+    """The state and its mtime when the file changed since ``last_mtime``, else None.
+
+    The runner replaces the file by rename, and Windows refuses an open at that instant, so
+    the read is tried again. The mtime moves on only with a state that was read: a refused
+    one is picked up by the next call instead of being skipped.
+    """
+    for _ in range(10):
+        try:
+            mtime = path.stat().st_mtime
+            if mtime == last_mtime:
+                break
+            return json.loads(path.read_text(encoding="utf-8")), mtime
+        except FileNotFoundError:
+            break
+        except (json.JSONDecodeError, OSError):
+            await asyncio.sleep(0.02)
+    return None, last_mtime
+
+
 @router.websocket("/ws/sim/{job_id}")
 async def sim_state_stream(ws: WebSocket, job_id: str):
     await ws.accept()
@@ -43,16 +63,9 @@ async def sim_state_stream(ws: WebSocket, job_id: str):
     last_mtime = 0
     try:
         while not pings.done():
-            if state_path.exists():
-                mtime = state_path.stat().st_mtime
-                if mtime != last_mtime:
-                    last_mtime = mtime
-                    try:
-                        state = json.loads(state_path.read_text())
-                    except (json.JSONDecodeError, OSError):
-                        state = None  # a job from an older runner, caught mid-write
-                    if state is not None:
-                        await ws.send_json({"type": "state", "data": state})
+            state, last_mtime = await _read_if_changed(state_path, last_mtime)
+            if state is not None:
+                await ws.send_json({"type": "state", "data": state})
 
             crashed = (job_dir / "error.txt").exists()
             if crashed or (job_dir / "completed.txt").exists():
