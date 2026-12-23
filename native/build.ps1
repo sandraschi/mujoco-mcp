@@ -84,13 +84,17 @@ $testPort = 11999
 $oldPort = $env:MUJOCO_MCP_PORT; $oldHost = $env:MUJOCO_MCP_HOST
 $env:MUJOCO_MCP_PORT = "$testPort"; $env:MUJOCO_MCP_HOST = "127.0.0.1"
 $testProc = Start-Process -FilePath $frozenExe -NoNewWindow -PassThru -RedirectStandardError "$Root\dist\pyi-crash.log"
-Start-Sleep -Seconds 5
 $env:MUJOCO_MCP_PORT = $oldPort; $env:MUJOCO_MCP_HOST = $oldHost
-if ($testProc.HasExited) {
-    $crash = Get-Content "$Root\dist\pyi-crash.log" -Raw
-    throw "Frozen binary crashed on launch (exit $($testProc.ExitCode)):`n$crash"
+$health = $null
+for ($i = 0; $i -lt 60 -and -not $health -and -not $testProc.HasExited; $i++) {
+    try { $health = Invoke-RestMethod "http://127.0.0.1:$testPort/api/health" -TimeoutSec 3 } catch { Start-Sleep -Seconds 1 }
 }
-$testProc.Kill(); $testProc.Dispose()
+# The whole tree: killing only the launcher leaves the real process holding the exe and the port.
+& taskkill.exe /F /T /PID $testProc.Id 2>&1 | Out-Null
+if (-not $health -or -not $health.mujoco_available) {
+    $crash = Get-Content "$Root\dist\pyi-crash.log" -Raw
+    throw "Frozen binary did not answer /api/health with MuJoCo available:`n$crash"
+}
 Remove-Item "$Root\dist\pyi-crash.log" -Force -ErrorAction SilentlyContinue
 Write-Host "  Frozen binary smoke test PASSED" -ForegroundColor Green
 

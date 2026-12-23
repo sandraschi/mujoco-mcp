@@ -6,8 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-_JOBS_DIR = _REPO_ROOT / "jobs"
+from mujoco_mcp.server import JOBS_DIR as _JOBS_DIR
 
 router = APIRouter()
 

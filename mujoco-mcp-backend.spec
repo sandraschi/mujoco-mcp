@@ -1,17 +1,34 @@
 # -*- mode: python ; coding: utf-8 -*-
+from PyInstaller.utils.hooks import collect_all, collect_submodules
+
+datas = [('src/mujoco_mcp', 'mujoco_mcp'), ('web_sota/backend', 'web_sota/backend')]
+binaries = []
+hiddenimports = [
+    'uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.asyncio', 'uvicorn.protocols',
+    'uvicorn.protocols.http', 'uvicorn.protocols.http.httptools_impl',
+    'uvicorn.protocols.http.h11_impl', 'uvicorn.lifespan', 'uvicorn.lifespan.on',
+]
+hiddenimports += collect_submodules('mujoco_mcp')
+# The sim runner is started as a script, so PyInstaller does not see what it imports.
+for package in ('mujoco', 'glfw'):
+    package_datas, package_binaries, package_imports = collect_all(package)
+    datas += package_datas
+    binaries += package_binaries
+    hiddenimports += package_imports
+
 a = Analysis(
     ['run_server.py'], pathex=['src'],
-    datas=[('src/mujoco_mcp', 'mujoco_mcp'), ('web_sota/backend', 'web_sota/backend')],
-    hiddenimports=['uvicorn.logging','uvicorn.loops','uvicorn.loops.asyncio','uvicorn.protocols','uvicorn.protocols.http','uvicorn.protocols.http.httptools_impl','uvicorn.protocols.http.h11_impl','uvicorn.lifespan','uvicorn.lifespan.on'],
-    excludes=['tkinter','setuptools','pip','wheel','test','tests','unittest','_distutils_hack'],
+    datas=datas,
+    binaries=binaries,
+    hiddenimports=hiddenimports,
+    # RL training needs torch, which is far too big to ship. Whole packages are left out here;
+    # filtering files by name also dropped numpy's own scipy-openblas DLL.
+    excludes=[
+        'torch', 'stable_baselines3', 'sb3_contrib', 'tensorboard', 'tensorflow', 'gymnasium',
+        'scipy', 'pandas', 'matplotlib', 'sklearn', 'IPython', 'pytest',
+        'tkinter', 'setuptools', 'pip', 'wheel', '_distutils_hack',
+    ],
     noarchive=True,
 )
-_keep_dist = ['fastmcp-', 'mcp-', 'mujoco-', 'prefab_ui-', 'opentelemetry-', 'email_validator-']
-_saved = [e for e in a.datas if isinstance(e, tuple) and any(k in str(e[0]) for k in _keep_dist) and '.dist-info' in str(e[0])]
-for _list in [a.datas, a.binaries, a.zipfiles, a.scripts]:
-    _list[:] = [e for e in _list if not (isinstance(e, tuple) and '.dist-info' in str(e[0]))]
-a.datas.extend(_saved)
-SKIP = ['torch','playwright','bitsandbytes','llvmlite','pyarrow','pymupdf','grpc','numba','Cython','google','azure','boto3','botocore','matplotlib','PIL','pandas','scipy','sklearn','onnxruntime']
-a.binaries = [b for b in a.binaries if not any(s in b[0].lower() for s in SKIP)]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, a.binaries, a.zipfiles, a.datas, name='mujoco-mcp-backend', debug=False, strip=False, upx=False, upx_exclude=[], runtime_tmpdir=None, console=False)

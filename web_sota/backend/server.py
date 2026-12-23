@@ -13,15 +13,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from mujoco_mcp.server import VERSION, mcp, sim_status
+from mujoco_mcp.server import _SKILLS_DIR, VERSION, mcp, sim_status
+from mujoco_mcp.server import JOBS_DIR as _JOBS_DIR
 from web_sota.backend.log_buffer import activity_log
 from web_sota.backend.routes.ai import router as ai_router
 from web_sota.backend.routes.logging import router as logging_router
 from web_sota.backend.routes.models import router as models_router
 from web_sota.backend.routes.sim_ws import router as sim_ws_router
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_JOBS_DIR = _REPO_ROOT / "jobs"
 
 _server_start_time = time.time()
 
@@ -40,7 +38,7 @@ _mcp_app = mcp.http_app(path="/")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.activity_log = activity_log
-    log_dir = Path(__file__).resolve().parent.parent.parent / "logs"
+    log_dir = _JOBS_DIR.parent / "logs"
     log_dir.mkdir(exist_ok=True)
     activity_log.start_file_watch(log_dir / "server.log")
     activity_log.info("server", "Server started")
@@ -140,9 +138,6 @@ async def status():
         "mujoco_available": status.get("mujoco_available"),
         "active_jobs": status.get("active_jobs"),
     }
-
-
-_SKILLS_DIR = Path(__file__).resolve().parents[2] / "src" / "mujoco_mcp" / "skills"
 
 
 @app.get("/api/jobs")

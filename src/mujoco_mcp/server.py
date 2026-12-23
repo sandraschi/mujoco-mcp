@@ -47,8 +47,21 @@ _DESTRUCTIVE = {"readOnlyHint": False, "destructiveHint": True}
 _OLLAMA_MODEL = os.environ.get("MUJOCO_MCP_OLLAMA_MODEL", "llama3.2:3b")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-MODEL_DIR = REPO_ROOT / "models"
-JOBS_DIR = REPO_ROOT / "jobs"
+
+
+def _data_root() -> Path:
+    """Where models and jobs live: the repo, or app data for the packaged desktop backend.
+
+    The packaged backend unpacks itself to a new temp folder at every start.
+    """
+    if getattr(sys, "frozen", False):
+        return Path(os.environ["LOCALAPPDATA"]) / "com.sandraschi.mujoco-mcp"
+    return REPO_ROOT
+
+
+DATA_ROOT = _data_root()
+MODEL_DIR = DATA_ROOT / "models"
+JOBS_DIR = DATA_ROOT / "jobs"
 DEPOT_FILE = MODEL_DIR / ".depot" / "registry.json"
 
 MODEL_DIR.mkdir(parents=True, exist_ok=True)
@@ -1573,7 +1586,7 @@ def training_status(job_id: str) -> dict:
 # Skills as MCP resources
 # ---------------------------------------------------------------------------
 
-_SKILLS_DIR = REPO_ROOT / "src" / "mujoco_mcp" / "skills"
+_SKILLS_DIR = Path(__file__).resolve().parent / "skills"
 
 
 @mcp.resource("skill://{name}")
