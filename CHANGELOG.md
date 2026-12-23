@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### The desktop app works (2026-12-23)
+- Port 11046 at start: the app uses a healthy mujoco-mcp backend that is already running, ends
+  only its own leftovers, and otherwise names the program holding the port in
+  `backend-spawn.log`. The old "kill whatever holds the port" command never worked and is gone
+  (it is forbidden fleet-wide), as is the admin step that could not be reached.
+- Closing the app ends its whole backend. Before, only the launcher part was ended.
+- The page asked itself, not the backend, for `/api/...` and always showed Offline in the app.
+- The packaged backend crashed on import: the spec stripped package metadata `httpx2` needs.
+  It now starts, and is 67 MB instead of 1 GB (torch is left out, so no RL training there).
+- Simulations run in the packaged backend, which was not able to start its own sim runner.
+  Its models and jobs are kept in `%LOCALAPPDATA%\com.sandraschi.mujoco-mcp`.
+- A crash in the packaged backend or a sim goes to its log and ends the process; before, an
+  "Unhandled exception in script" box kept it hanging.
+- `native/build.ps1` checks that the packaged backend answers `/api/health` with MuJoCo.
+- Checked on Windows 11 by starting the built app: normal start with a live humanoid sim, a
+  hung leftover backend on the port, another program on the port, and a running dev backend.
+  The installer itself was not built.
+
 ### Reads refused by Windows, and Windows checks (2026-12-22)
 - `training_status` reported a healthy training run as unreadable when a poll landed on the
   instant the trainer replaces `rl_status.json`. It now reads again, as `get_state` does.

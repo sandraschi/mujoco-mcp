@@ -5,7 +5,7 @@ mod backend;
 // Optional: uncomment for MCP client registration (Cursor / Claude Desktop)
 // mod mcp_client;
 
-use backend::{BackendProcess, spawn_backend};
+use backend::{spawn_backend, stop_managed_child, BackendProcess};
 use tauri::{Emitter, Manager};
 
 #[tauri::command]
@@ -40,9 +40,7 @@ fn main() {
         .expect("error building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                if let Some(mut child) = app.state::<BackendProcess>().0.lock().unwrap().take() {
-                    let _ = child.kill();
-                }
+                stop_managed_child(app.state::<BackendProcess>().inner());
             }
         });
 }

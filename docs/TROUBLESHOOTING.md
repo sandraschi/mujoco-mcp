@@ -48,8 +48,9 @@ Settings page exposes the same directories.
 - Installer hangs during uninstall: `hooks.nsh` kills `mujoco-mcp-backend.exe`
   and `mujoco-mcp-native.exe`; if a process is file-locked, kill it manually
   with `taskkill /F /IM mujoco-mcp-backend.exe /T`.
-- Backend health check FAILED in backend-spawn.log: port 11046 was not freed;
-  `free_port()` polls up to 240s with multi-layer kill before giving up.
+- "Port 11046 is in use by ..." in backend-spawn.log
+  (`%LOCALAPPDATA%\com.sandraschi.mujoco-mcp\logs`): the app does not end other
+  programs. Close the one it names, then press Restart Backend.
 
 See also: `docs/SETUP.md` (install), `docs/ARCHITECTURE.md` (state machine),
 `mcp-central-docs/troubleshooting/BUGS_DEPOT.md` (fleet-wide issues).

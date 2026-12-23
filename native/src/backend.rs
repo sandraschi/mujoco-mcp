@@ -1,5 +1,6 @@
 use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -18,6 +19,8 @@ const BACKEND_TAG: &str = "mujoco-mcp-backend-x86_64-pc-windows-msvc.exe";
 const ENV_PORT: &str = "MUJOCO_MCP_PORT";
 const ENV_HOST: &str = "MUJOCO_MCP_HOST";
 const ENV_TAURI: &str = "MUJOCO_MCP_TAURI";
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn dev_backend_path() -> Option<PathBuf> {
     if !cfg!(debug_assertions) {
@@ -98,75 +101,92 @@ pub fn materialize_backend(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(clean)
 }
 
-fn free_port(port: u16) -> bool {
+/// Runs a PowerShell command without flashing a console window; returns its stdout.
+fn powershell(script: &str) -> String {
+    let mut command = Command::new("powershell.exe");
+    command
+        .args(["-NoProfile", "-Command", script])
+        .stderr(Stdio::null());
     #[cfg(windows)]
     {
-        let img_kill = format!(
-            "Stop-Process -Name 'mujoco-mcp-backend' -Force -ErrorAction SilentlyContinue; \
-             Get-Process -Name 'mujoco-mcp-native' -ErrorAction SilentlyContinue | Where-Object Id -ne __SELF_PID__ | Stop-Process -Force -ErrorAction SilentlyContinue; \
-             taskkill /F /IM mujoco-mcp-backend.exe /T 2>$null"
-        );
-        // free_port runs inside this app: leave its own process out of the kill by image name,
-        // or the app kills itself at every start (TAURI_PRODUCTION_PITFALLS 16 #8).
-        let img_kill_owned = img_kill.replace("__SELF_PID__", &std::process::id().to_string());
-        let img_kill = img_kill_owned.as_str();
-        let _ = Command::new("powershell.exe")
-            .args(["-NoProfile", "-Command", &img_kill])
-            .stdout(Stdio::null()).stderr(Stdio::null())
-            .status();
-
-        let port_kill = format!(
-            "Get-NetTCPConnection -LocalPort {port} -ErrorAction SilentlyContinue \
-            | ForEach-Object {{ taskkill /F /PID `$_.OwningProcess /T 2>$null }}"
-        );
-        let _ = Command::new("powershell.exe")
-            .args(["-NoProfile", "-Command", &port_kill])
-            .stdout(Stdio::null()).stderr(Stdio::null())
-            .status();
-
-        let poll_script = format!(
-            "if (Get-NetTCPConnection -LocalPort {port} -ErrorAction SilentlyContinue) {{ 1 }} else {{ 0 }}"
-        );
-        for i in 0..10 {
-            let output = Command::new("powershell.exe")
-                .args(["-NoProfile", "-Command", &poll_script])
-                .stdout(Stdio::piped()).stderr(Stdio::null())
-                .output();
-            let occupied = output.ok().and_then(|o| {
-                String::from_utf8(o.stdout).ok().and_then(|s| s.trim().parse::<u32>().ok())
-            }).unwrap_or(1);
-            if occupied == 0 { return true; }
-
-            if i == 5 {
-                let _ = Command::new("powershell.exe")
-                    .args(["-NoProfile", "-Command", &img_kill])
-                    .status();
-                let _ = Command::new("powershell.exe")
-                    .args(["-NoProfile", "-Command", &port_kill])
-                    .status();
-            }
-            if i == 15 {
-                let elevated = format!(
-                    "Start-Process powershell -Verb RunAs -WindowStyle Hidden -ArgumentList \
-                     '-NoProfile -Command \"Stop-Process -Name mujoco-mcp-backend -Force -ErrorAction SilentlyContinue; \
-                     taskkill /F /IM mujoco-mcp-backend.exe /T 2>$null; \
-                     Get-NetTCPConnection -LocalPort {port} -ErrorAction SilentlyContinue | \
-                     ForEach-Object {{ taskkill /F /PID $_.OwningProcess /T 2>$null }}\"'"
-                );
-                let _ = Command::new("powershell.exe")
-                    .args(["-NoProfile", "-Command", &elevated])
-                    .status();
-            }
-            thread::sleep(Duration::from_secs(1));
-        }
-        return false;
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW);
     }
-    #[cfg(not(windows))]
-    { true }
+    command
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
 }
 
-fn stop_managed_child(state: &BackendProcess) {
+/// True when a healthy mujoco-mcp backend answers on `port` (the dev server, or another
+/// window's backend). It must be ours: any other program's 200 does not count.
+fn our_backend_answers(port: u16) -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(500)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+    let request =
+        format!("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    if stream.write_all(request.as_bytes()).is_err() {
+        return false;
+    }
+    let mut reply = Vec::new();
+    let _ = stream.take(64 * 1024).read_to_end(&mut reply);
+    let reply = String::from_utf8_lossy(&reply);
+    reply.split_whitespace().nth(1) == Some("200")
+        && reply.contains("\"server\":\"mujoco-mcp\"")
+}
+
+fn port_is_free(port: u16) -> bool {
+    TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
+/// Frees `port` by ending this app's own leftovers, and only those. Whatever else holds the
+/// port is left alone and named in the error: killing the port's owner once took down Docker
+/// (TAURI_PRODUCTION_PITFALLS 14 and 15).
+fn free_port(port: u16) -> Result<(), String> {
+    if port_is_free(port) {
+        return Ok(());
+    }
+    // This runs inside the app: leave its own process out of the kill by image name, or the
+    // app ends itself at every start (TAURI_PRODUCTION_PITFALLS 16 #8).
+    let own_pid = std::process::id();
+    powershell(&format!(
+        "Stop-Process -Name 'mujoco-mcp-backend' -Force -ErrorAction SilentlyContinue; \
+         Get-Process -Name 'mujoco-mcp-native' -ErrorAction SilentlyContinue \
+         | Where-Object Id -ne {own_pid} | Stop-Process -Force -ErrorAction SilentlyContinue"
+    ));
+    for _ in 0..20 {
+        if port_is_free(port) {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    let holder = powershell(&format!(
+        "Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue \
+         | Select-Object -ExpandProperty OwningProcess -Unique \
+         | ForEach-Object {{ \"$((Get-Process -Id $_ -ErrorAction SilentlyContinue).ProcessName) (pid $_)\" }}"
+    ));
+    let holder = if holder.is_empty() { "another program" } else { &holder };
+    Err(format!("Port {port} is in use by {holder}. Close it, then start the app again."))
+}
+
+/// Ends the backend this app started. The packaged backend is a launcher plus the real
+/// process, so the whole tree has to go: killing the launcher alone leaves the port held.
+pub fn stop_managed_child(state: &BackendProcess) {
     if let Some(mut child) = state.0.lock().unwrap().take() {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let _ = Command::new("taskkill.exe")
+                .args(["/F", "/T", "/PID", &child.id().to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+        }
         let _ = child.kill();
         let _ = child.wait();
     }
@@ -174,8 +194,12 @@ fn stop_managed_child(state: &BackendProcess) {
 
 pub fn spawn_backend(app: AppHandle, state: &BackendProcess) -> Result<String, String> {
     stop_managed_child(state);
-    if !free_port(BACKEND_PORT) {
-        let msg = format!("Could not free port {BACKEND_PORT} after 240s");
+    if our_backend_answers(BACKEND_PORT) {
+        let msg = format!("Using the backend already running on port {BACKEND_PORT}");
+        log_line(&app, &msg);
+        return Ok(msg);
+    }
+    if let Err(msg) = free_port(BACKEND_PORT) {
         log_line(&app, &msg);
         return Err(msg);
     }
@@ -205,7 +229,6 @@ pub fn spawn_backend(app: AppHandle, state: &BackendProcess) -> Result<String, S
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
 
@@ -240,5 +263,74 @@ fn watch_backend_stream<R: std::io::Read + Send + 'static>(stream: R, app: AppHa
             ready = true;
             let _ = app.emit("backend-status", "ready");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A listener on a port the system picks, answering every request with `reply`.
+    fn server(reply: &'static str) -> u16 {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0u8; 1024]);
+                let _ = stream.write_all(reply.as_bytes());
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn only_a_healthy_mujoco_mcp_counts_as_our_backend() {
+        assert!(our_backend_answers(server(
+            "HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"server\":\"mujoco-mcp\"}"
+        )));
+        assert!(!our_backend_answers(server(
+            "HTTP/1.1 500 Error\r\n\r\n{\"server\":\"mujoco-mcp\"}"
+        )));
+        assert!(!our_backend_answers(server(
+            "HTTP/1.1 200 OK\r\n\r\n{\"server\":\"something-else\"}"
+        )));
+    }
+
+    #[test]
+    fn a_strangers_port_is_reported_and_left_alone() {
+        let mut stranger = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "$l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $l.Start(); \
+                 $l.LocalEndpoint.Port; Start-Sleep 60",
+            ])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(stranger.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let port: u16 = line.trim().parse().unwrap();
+
+        let result = free_port(port);
+        let alive = stranger.try_wait().unwrap().is_none();
+        let _ = stranger.kill();
+        let _ = stranger.wait();
+
+        let message = result.unwrap_err();
+        assert!(message.contains(&format!("powershell (pid {})", stranger.id())), "{message}");
+        assert!(alive, "the program holding the port was killed");
+    }
+
+    #[test]
+    fn a_free_port_is_free() {
+        let port = {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        assert_eq!(free_port(port), Ok(()));
     }
 }

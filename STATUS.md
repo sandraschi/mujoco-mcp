@@ -1,7 +1,7 @@
 # mujoco-mcp — Status
 
 **Version:** 0.3.0
-**Updated:** 2026-12-22
+**Updated:** 2026-12-23
 
 ## Build Gates
 
@@ -10,8 +10,8 @@
 | `ruff check src/ web_sota/backend/` | ✅ 0 errors |
 | `ruff format --check` | ✅ clean |
 | `tsc --noEmit` | ✅ 0 errors |
-| `uv run pytest tests/ -q` | ✅ 256 pass, 2 skipped (Linux-only) on Windows 11, 2026-12-22 |
-| `bun test tests` (web_sota) | ✅ 88 pass (2026-12-22) |
+| `uv run pytest tests/ -q` | ✅ 259 pass, 2 skipped (Linux-only) on Windows 11, 2026-12-23 |
+| `bun test tests` (web_sota) | ✅ 90 pass (2026-12-23) |
 | `bun run build` (Vite) | ✅ built, CSS 24.3 kB (Tailwind active) |
 | `bunx @biomejs/biome check src/` | ✅ clean |
 
@@ -33,7 +33,7 @@
 | NSIS build pipeline | ✅ | build.ps1 with all gates |
 | NSIS hooks (PREINSTALL/PREUNINSTALL) | ✅ | Kill both processes |
 | CUA smoke test | ✅ | 11-phase script |
-| `backend.rs` free_port() | ✅ | Multi-layer + 240s poll + UAC escalation |
+| `backend.rs` free_port() | ✅ | Uses a healthy backend, ends only our own leftovers, names any other holder |
 | Web zoom (Ctrl+Scroll) | ✅ | use-zoom.ts hook |
 | `backend-status` event listener | ✅ | Dashboard |
 | Exponential backoff health polling | ✅ | Dashboard |

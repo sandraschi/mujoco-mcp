@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { API_BASE } from "../lib/api";
 import { decodeAssets } from "../lib/mj-assets";
 import { nativeViewer } from "../lib/native-viewer";
 import { type SimMeta, SimRenderer, type SimState } from "../lib/sim-renderer";
@@ -74,9 +75,8 @@ export default function Viewer3D() {
     rendererRef.current = renderer;
     renderer.startLoop();
 
-    const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const host = location.host;
-    const ws = new WebSocket(`${proto}//${host}/ws/sim/${selectedJob}`);
+    const base = API_BASE || location.origin;
+    const ws = new WebSocket(`${base.replace(/^http/, "ws")}/ws/sim/${selectedJob}`);
     wsRef.current = ws;
     setConnected(false);
     setStatus("Connecting...");
