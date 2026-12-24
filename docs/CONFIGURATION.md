@@ -1,6 +1,6 @@
 # Configuration — mujoco-mcp
 
-Port registry: `mcp-central-docs/operations/WEBAPP_PORTS.md` — backend **11046**, frontend **11047** (adjacent pair, forbidden-range free).
+Port registry: `mcp-central-docs/operations/WEBAPP_PORTS.md` - backend **11046**, frontend **11047** (adjacent pair, forbidden-range free). The installed desktop app's backend uses **11324** (`mujoco-mcp-native`), so it runs beside the dev server.
 
 ## Env vars (all optional, defaults shown)
 

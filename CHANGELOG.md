@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### The installer, built and tested (2026-12-24)
+- The desktop app's backend has its own port, 11324 (`mujoco-mcp-native` in the fleet's port
+  registry), so the installed app and the dev server on 11046 run side by side. Under
+  `tauri dev` the app still uses 11046. A test keeps the app's parts on the same port.
+- Model Editor: the handles to move, rotate and scale a body never appeared (three.js changed
+  how they are added to a scene). They do now, and a drag changes the body's position.
+- The app starts its backend only from `resources/`, and logs every reason it cannot start.
+- `native/build.ps1`: installs from `bun.lock` instead of running npm, tests the backend on a
+  free port instead of 11999, and no longer stops at a harmless warning in Windows PowerShell.
+- Checked on Windows 11 beside a running dev server: silent install, all 18 pages, a live
+  simulation, install over the running app, closing, and uninstall while running.
+
 ### The desktop app works (2026-12-23)
 - Port 11046 at start: the app uses a healthy mujoco-mcp backend that is already running, ends
   only its own leftovers, and otherwise names the program holding the port in

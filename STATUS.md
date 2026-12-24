@@ -1,7 +1,7 @@
 # mujoco-mcp — Status
 
 **Version:** 0.3.0
-**Updated:** 2026-12-23
+**Updated:** 2026-12-24
 
 ## Build Gates
 
@@ -10,8 +10,8 @@
 | `ruff check src/ web_sota/backend/` | ✅ 0 errors |
 | `ruff format --check` | ✅ clean |
 | `tsc --noEmit` | ✅ 0 errors |
-| `uv run pytest tests/ -q` | ✅ 259 pass, 2 skipped (Linux-only) on Windows 11, 2026-12-23 |
-| `bun test tests` (web_sota) | ✅ 90 pass (2026-12-23) |
+| `uv run pytest tests/ -q` | ✅ 259 pass, 2 skipped (Linux-only) on Windows 11, 2026-12-24 |
+| `bun test tests` (web_sota) | ✅ 91 pass (2026-12-24) |
 | `bun run build` (Vite) | ✅ built, CSS 24.3 kB (Tailwind active) |
 | `bunx @biomejs/biome check src/` | ✅ clean |
 
@@ -19,7 +19,7 @@
 
 | Standard | Status | Notes |
 |----------|--------|-------|
-| Port registration (11046/11047) | ✅ | In WEBAPP_PORTS.md |
+| Port registration (11046/11047, installed app 11324) | ✅ | In WEBAPP_PORTS.md |
 | Tool annotations (READ_ONLY/MUTATING) | ✅ | All 26 tools |
 | Docstrings (Return Format + Examples) | ✅ | All tools |
 | `glama.json` | ✅ | Root |
@@ -30,7 +30,7 @@
 | Health API (`/api/health`) | ✅ | Fleet format (version, uptime, tool_count) |
 | Diagnostics API (`/api/v1/diagnostics`) | ✅ | Tools, system info, errors |
 | Tauri CORS origins | ✅ | tauri://localhost, http/s://tauri.localhost |
-| NSIS build pipeline | ✅ | build.ps1 with all gates |
+| NSIS build pipeline | ✅ | build.ps1 with all gates; see BUILD_LOG.md |
 | NSIS hooks (PREINSTALL/PREUNINSTALL) | ✅ | Kill both processes |
 | CUA smoke test | ✅ | 11-phase script |
 | `backend.rs` free_port() | ✅ | Uses a healthy backend, ends only our own leftovers, names any other holder |
@@ -52,7 +52,7 @@
 | MCP resources (`skill://{name}`) | ✅ | Skills exposed via MCP protocol |
 | MCP prompt templates | ✅ | debug_crashed_sim, tune_control_policy, compare_two_models |
 | Prefab UI cards | ✅ | show_sim_status_card, show_models_card, show_jobs_card |
-| `install-mcp-clients.ps1` | ✅ | NSIS POSTINSTALL registers in Cursor/Claude Desktop |
+| `install-mcp-clients.ps1` | ❌ | Not in the installer: it registers no AI client. The script is an old version, the fleet's current one is in mcp-central-docs |
 | Biome JS/TS linting | ✅ | Config in web_sota/biome.json, runs in CI |
 | Pre-commit config | ✅ | `.pre-commit-config.yaml` with ruff |
 | Docker support | ✅ | Dockerfile + docker-compose.yml |

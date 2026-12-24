@@ -12,10 +12,10 @@
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| Dashboard shows Offline | Backend down / wrong port | Ensure backend on 11046 (`Invoke-WebRequest http://127.0.0.1:11046/health`); the dashboard retries with backoff and offers a Restart Backend button (Tauri) |
+| Dashboard shows Offline | Backend down / wrong port | Ensure backend on 11046, or 11324 in the installed app (`Invoke-WebRequest http://127.0.0.1:11046/health`); the dashboard retries with backoff and offers a Restart Backend button (Tauri) |
 | Blank 3D Viewer | WebSocket stream not connected | Check `GET /api/jobs` for a RUNNING job; viewer requires an active sim |
 | CORS errors in console | `allow_origins` missing the origin | Only affects non-localhost origins; `*.ts.net` / LAN / tauri://localhost are covered by the regex in `web_sota/backend/server.py` |
-| "Failed to fetch" in NSIS install | API_BASE pointing at wrong port in built dist | Verify `web_sota/src/lib/api.ts` port matches 11046 before `native/build.ps1` |
+| "Failed to fetch" in NSIS install | API_BASE pointing at wrong port in built dist | `bun test tests` in `web_sota` checks that `api.ts`, `backend.rs` and the CSP agree on the app's port (11324) |
 
 ## Simulation issues
 
@@ -48,7 +48,7 @@ Settings page exposes the same directories.
 - Installer hangs during uninstall: `hooks.nsh` kills `mujoco-mcp-backend.exe`
   and `mujoco-mcp-native.exe`; if a process is file-locked, kill it manually
   with `taskkill /F /IM mujoco-mcp-backend.exe /T`.
-- "Port 11046 is in use by ..." in backend-spawn.log
+- "Port 11324 is in use by ..." in backend-spawn.log
   (`%LOCALAPPDATA%\com.sandraschi.mujoco-mcp\logs`): the app does not end other
   programs. Close the one it names, then press Restart Backend.
 
