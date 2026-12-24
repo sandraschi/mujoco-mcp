@@ -1,4 +1,13 @@
 $ErrorActionPreference = "Stop"
+
+# Windows PowerShell 5.1 with Stop ends the script at a native command's first redirected
+# stderr line, whatever its exit code (BUG-107).
+function Invoke-Quiet {
+    param([scriptblock]$Command)
+    $ErrorActionPreference = 'Continue'
+    & $Command *> $null
+}
+
 $Root = Split-Path -Parent $PSScriptRoot
 $RepoName = Split-Path -Leaf $Root
 $Triple = "x86_64-pc-windows-msvc"
@@ -15,10 +24,11 @@ foreach ($dir in $frontendDirs) {
     if (Test-Path "$frontend\package.json") {
         Write-Host "-> [1/4] Building frontend ($dir)..." -ForegroundColor Yellow
         Push-Location $frontend
-        npm install --silent 2>$null
+        Invoke-Quiet { & "$env:USERPROFILE\.bun\bin\bun.exe" install --frozen-lockfile }
+        if ($LASTEXITCODE -ne 0) { throw "bun install failed with exit code $LASTEXITCODE" }
 
         Write-Host "  tsc --noEmit..." -ForegroundColor Gray
-        $tscOut = npx tsc --noEmit 2>&1
+        $tscOut = & { $ErrorActionPreference = 'Continue'; npx tsc --noEmit 2>&1 } | Out-String
         $tscExit = $LASTEXITCODE
         if ($tscExit -ne 0) {
             Write-Host "  TypeScript compilation FAILED - fix errors before building NSIS" -ForegroundColor Red
@@ -80,7 +90,9 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCOD
 # Gate: smoke-test the frozen binary (catches import crashes generically)
 $frozenExe = "$Root\dist\${RepoName}-backend.exe"
 Write-Host "  Smoke-testing frozen binary..." -ForegroundColor Yellow
-$testPort = 11999
+# A port the system picks: a fixed one may be another program's.
+$probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+$probe.Start(); $testPort = $probe.LocalEndpoint.Port; $probe.Stop()
 $oldPort = $env:MUJOCO_MCP_PORT; $oldHost = $env:MUJOCO_MCP_HOST
 $env:MUJOCO_MCP_PORT = "$testPort"; $env:MUJOCO_MCP_HOST = "127.0.0.1"
 $testProc = Start-Process -FilePath $frozenExe -NoNewWindow -PassThru -RedirectStandardError "$Root\dist\pyi-crash.log"
@@ -90,7 +102,7 @@ for ($i = 0; $i -lt 60 -and -not $health -and -not $testProc.HasExited; $i++) {
     try { $health = Invoke-RestMethod "http://127.0.0.1:$testPort/api/health" -TimeoutSec 3 } catch { Start-Sleep -Seconds 1 }
 }
 # The whole tree: killing only the launcher leaves the real process holding the exe and the port.
-& taskkill.exe /F /T /PID $testProc.Id 2>&1 | Out-Null
+Invoke-Quiet { taskkill.exe /F /T /PID $testProc.Id }
 if (-not $health -or -not $health.mujoco_available) {
     $crash = Get-Content "$Root\dist\pyi-crash.log" -Raw
     throw "Frozen binary did not answer /api/health with MuJoCo available:`n$crash"

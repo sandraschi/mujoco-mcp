@@ -3,7 +3,7 @@
     "install_dir": "%LOCALAPPDATA%\\Mujoco MCP",
     "operator_exe": "mujoco-mcp-native.exe",
     "backend_process_names": ["mujoco-mcp-native", "mujoco-mcp-backend"],
-    "backend_port": 11046,
+    "backend_port": 11324,
     "health_path": "/api/health",
     "diagnostics_path": "/api/v1/diagnostics",
     "feature_smoke_path": "/api/v1/system/info",

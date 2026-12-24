@@ -14,7 +14,9 @@ pub struct BackendProcess(pub Mutex<Option<Child>>);
 
 // -- PER-REPO: Customize these constants --
 const BACKEND_NAME: &str = "mujoco-mcp-backend.exe";
-const BACKEND_PORT: u16 = 11046;
+// The installed app has its own port, so it runs beside the dev server on 11046. Under
+// `tauri dev` the page comes from Vite, whose proxy goes to 11046.
+const BACKEND_PORT: u16 = if tauri::is_dev() { 11046 } else { 11324 };
 const BACKEND_TAG: &str = "mujoco-mcp-backend-x86_64-pc-windows-msvc.exe";
 const ENV_PORT: &str = "MUJOCO_MCP_PORT";
 const ENV_HOST: &str = "MUJOCO_MCP_HOST";
@@ -46,13 +48,7 @@ fn log_line(app: &AppHandle, message: &str) {
 fn resolve_bundled_backend(app: &AppHandle) -> Result<PathBuf, String> {
     let mut tried = Vec::new();
 
-    if let Ok(path) = app.path().resolve(BACKEND_NAME, BaseDirectory::Resource) {
-        tried.push(path.display().to_string());
-        if path.exists() {
-            return Ok(path);
-        }
-    }
-
+    // Only from resources/: a copy next to the app's exe is a stale leftover.
     let resources_path = format!("resources/{BACKEND_NAME}");
     if let Ok(path) = app.path().resolve(&resources_path, BaseDirectory::Resource) {
         tried.push(path.display().to_string());
@@ -118,8 +114,8 @@ fn powershell(script: &str) -> String {
         .unwrap_or_default()
 }
 
-/// True when a healthy mujoco-mcp backend answers on `port` (the dev server, or another
-/// window's backend). It must be ours: any other program's 200 does not count.
+/// True when a healthy mujoco-mcp backend answers on `port` (another window's backend,
+/// or the dev server under `tauri dev`). It must be ours: any other program's 200 does not count.
 fn our_backend_answers(port: u16) -> bool {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(500)) else {
@@ -192,19 +188,25 @@ pub fn stop_managed_child(state: &BackendProcess) {
     }
 }
 
+/// Starts the backend. A failure is also written to the log: a windowed app has no stderr.
 pub fn spawn_backend(app: AppHandle, state: &BackendProcess) -> Result<String, String> {
+    let result = try_spawn_backend(&app, state);
+    if let Err(msg) = &result {
+        log_line(&app, msg);
+    }
+    result
+}
+
+fn try_spawn_backend(app: &AppHandle, state: &BackendProcess) -> Result<String, String> {
     stop_managed_child(state);
     if our_backend_answers(BACKEND_PORT) {
         let msg = format!("Using the backend already running on port {BACKEND_PORT}");
-        log_line(&app, &msg);
+        log_line(app, &msg);
         return Ok(msg);
     }
-    if let Err(msg) = free_port(BACKEND_PORT) {
-        log_line(&app, &msg);
-        return Err(msg);
-    }
+    free_port(BACKEND_PORT)?;
 
-    let backend_path = materialize_backend(&app)?;
+    let backend_path = materialize_backend(app)?;
     let workdir = app
         .path()
         .executable_dir()
@@ -212,7 +214,7 @@ pub fn spawn_backend(app: AppHandle, state: &BackendProcess) -> Result<String, S
         .unwrap_or_else(|| install_dir_from_backend(&backend_path));
 
     log_line(
-        &app,
+        app,
         &format!("spawning {} (cwd {}) on port {}",
             backend_path.display(), workdir.display(), BACKEND_PORT),
     );

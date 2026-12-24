@@ -75,7 +75,7 @@ export default function ModelEditor() {
         prev.map((b) => (b.id === id ? { ...b, pos: [obj.position.x, obj.position.y, obj.position.z] } : b)),
       );
     });
-    scene.add(transform);
+    scene.add(transform.getHelper());
     transformRef.current = transform;
 
     const ambient = new THREE.AmbientLight(0x404060);
@@ -133,7 +133,8 @@ export default function ModelEditor() {
     const tc = transformRef.current;
     if (tc) {
       const sel = meshRefs.current.get(selectedBody);
-      tc.attach(sel || null);
+      if (sel) tc.attach(sel);
+      else tc.detach();
     }
   }, [bodies, selectedBody]);
 

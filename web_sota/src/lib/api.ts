@@ -1,4 +1,5 @@
-const BACKEND = "http://127.0.0.1:11046";
+// The installed app's own port (the dev server uses 11046); same as in native/src/backend.rs.
+const BACKEND = "http://127.0.0.1:11324";
 
 /** The backend's address for a page served from `hostname`: "" when it is the page's own origin. */
 export function apiBase(hostname: string): string {

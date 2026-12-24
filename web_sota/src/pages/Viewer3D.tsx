@@ -114,7 +114,7 @@ export default function Viewer3D() {
     };
 
     ws.onclose = () => setConnected(false);
-    ws.onerror = () => setStatus("WebSocket error — is the backend running on :11046?");
+    ws.onerror = () => setStatus("WebSocket error - is the backend running?");
 
     return () => {
       renderer.destroy();
