@@ -1,19 +1,19 @@
 {
   "manifest_version": "0.3",
   "name": "mujoco-mcp",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "General-purpose MuJoCo physics simulation via MCP",
   "author": { "name": "Sandra Schipal", "url": "https://github.com/sandraschi" },
   "repository": { "type": "git", "url": "https://github.com/sandraschi/mujoco-mcp.git" },
   "homepage": "https://github.com/sandraschi/mujoco-mcp",
-  "license": "Apache 2.0",
+  "license": "MIT",
   "keywords": ["mcp", "model-context-protocol", "fastmcp", "mujoco", "physics", "simulation"],
   "server": {
     "type": "python",
-    "entry_point": "src/mujoco_mcp/server.py",
+    "entry_point": "src/mujoco_mcp/__main__.py",
     "mcp_config": {
-      "command": "python",
-      "args": ["-m", "mujoco_mcp"],
+      "command": "uv",
+      "args": ["run", "--no-dev", "--directory", "${__dirname}", "python", "-m", "mujoco_mcp"],
       "env": { "PYTHONPATH": "${__dirname}/src", "PYTHONUNBUFFERED": "1" }
     }
   }

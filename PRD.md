@@ -1,6 +1,6 @@
 # mujoco-mcp — Product Requirements Document
 
-**Version**: 0.3.0
+**Version**: 0.4.0
 **Status**: Active
 **Last Updated**: 2026-07-25
 

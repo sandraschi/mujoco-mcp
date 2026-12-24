@@ -1,6 +1,6 @@
 # mujoco-mcp — Status
 
-**Version:** 0.3.0
+**Version:** 0.4.0
 **Updated:** 2026-12-24
 
 ## Build Gates
@@ -10,7 +10,7 @@
 | `ruff check src/ web_sota/backend/` | ✅ 0 errors |
 | `ruff format --check` | ✅ clean |
 | `tsc --noEmit` | ✅ 0 errors |
-| `uv run pytest tests/ -q` | ✅ 259 pass, 2 skipped (Linux-only) on Windows 11, 2026-12-24 |
+| `uv run pytest tests/ -q` | ✅ 261 pass, 2 skipped (Linux-only) on Windows 11, 2026-12-24 |
 | `bun test tests` (web_sota) | ✅ 91 pass (2026-12-24) |
 | `bun run build` (Vite) | ✅ built, CSS 24.3 kB (Tailwind active) |
 | `bunx @biomejs/biome check src/` | ✅ clean |
@@ -32,7 +32,7 @@
 | Tauri CORS origins | ✅ | tauri://localhost, http/s://tauri.localhost |
 | NSIS build pipeline | ✅ | build.ps1 with all gates; see BUILD_LOG.md |
 | NSIS hooks (PREINSTALL/PREUNINSTALL) | ✅ | Kill both processes |
-| CUA smoke test | ✅ | 11-phase script |
+| CUA smoke test | ✅ | `scripts/cua-smoke.py`, template version 20 |
 | `backend.rs` free_port() | ✅ | Uses a healthy backend, ends only our own leftovers, names any other holder |
 | Web zoom (Ctrl+Scroll) | ✅ | use-zoom.ts hook |
 | `backend-status` event listener | ✅ | Dashboard |
@@ -44,7 +44,7 @@
 | Dark theme (`color-scheme: dark`) | ✅ | CSS + Tailwind v4 |
 | Vite `/mcp` proxy | ✅ | Dev proxy |
 | `@tauri-apps/api` | ✅ | In package.json + installed |
-| MCPB bundle | ✅ | `dist/mujoco-mcp-v0.2.0.mcpb` (27.7 KB) |
+| MCPB bundle | ✅ | `mujoco-mcp-0.4.0.mcpb`, starts through uv, checked from a clean unpack |
 | `AGENTS.md` / `CLAUDE.md` | ✅ | Agent context files |
 | `.env.example` | ✅ | Root, bundled in NSIS |
 | `PRD.md` / `CHANGELOG.md` | ✅ | Updated to 0.2.0 |

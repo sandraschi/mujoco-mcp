@@ -36,9 +36,9 @@ from .state_machine import (
 
 logger = logging.getLogger(__name__)
 
-mcp = FastMCP("mujoco-mcp")
+VERSION = "0.4.0"
 
-VERSION = "0.3.0"
+mcp = FastMCP("mujoco-mcp", version=VERSION)
 
 # MCP tool annotations (wire names). "readonly" was never a field: no tool carried a hint.
 _READ_ONLY = {"readOnlyHint": True}
