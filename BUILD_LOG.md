@@ -14,6 +14,7 @@ and checksums are on the release page, the smoke test result is in `cua-reports/
 | `pyproject.toml` was on the bundle's old ignore list | `mcpb/.mcpbignore` was out of step with the repo's | Synced by `pack.ps1` |
 | The smoke test was version 13, without the packages it needs | Never updated | Version 20, packages added for Windows, `GET /api/v1/request-log` for its proof |
 | The packaged backend was never checked as a stdio server | No such step | `scripts/smoke_stdio.py`, run by `native/build.ps1` |
+| A PowerShell window opened over the RL page, found by the smoke test | The packaged backend has no console, so Windows gives one to each program it starts | `CREATE_NO_WINDOW` in `gpu.py`; the first 0.4.0 build was not released |
 
 ## 2026-12-24 - 0.3.0, first installer since the desktop app was repaired
 

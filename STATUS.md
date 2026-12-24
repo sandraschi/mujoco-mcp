@@ -10,7 +10,7 @@
 | `ruff check src/ web_sota/backend/` | ✅ 0 errors |
 | `ruff format --check` | ✅ clean |
 | `tsc --noEmit` | ✅ 0 errors |
-| `uv run pytest tests/ -q` | ✅ 261 pass, 2 skipped (Linux-only) on Windows 11, 2026-12-24 |
+| `uv run pytest tests/ -q` | ✅ 262 pass, 2 skipped (Linux-only) on Windows 11, 2026-12-24 |
 | `bun test tests` (web_sota) | ✅ 91 pass (2026-12-24) |
 | `bun run build` (Vite) | ✅ built, CSS 24.3 kB (Tailwind active) |
 | `bunx @biomejs/biome check src/` | ✅ clean |

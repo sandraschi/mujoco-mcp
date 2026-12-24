@@ -1,6 +1,7 @@
 """What holds the GPU, and clearing it before a training run."""
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -190,3 +191,23 @@ def test_the_tools_pass_through(machine):
     freed = srv.free_gpu(unload_ollama=True)
 
     assert freed["unloaded"] == ["gemma4:12b"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows console windows")
+def test_asking_the_system_opens_no_console_window(tmp_path):
+    """The desktop app's backend has no console, so each call put a PowerShell window on screen.
+
+    pythonw has none either, so it stands in for the packaged backend.
+    """
+    ask = "import ctypes; print(ctypes.windll.kernel32.GetConsoleWindow())"
+    answer = tmp_path / "answer.txt"
+    script = tmp_path / "backend.py"
+    script.write_text(
+        f"import sys; sys.path.insert(0, {str(Path(gpu.__file__).parents[1])!r})\n"
+        "from mujoco_mcp import gpu\n"
+        f"window = gpu._run([{sys.executable!r}, '-c', {ask!r}])\n"
+        f"open({str(answer)!r}, 'w').write(window.strip())\n"
+    )
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    subprocess.run([str(pythonw), str(script)], timeout=60, check=True)
+    assert answer.read_text() == "0"

@@ -10,6 +10,7 @@
 - `GET /api/v1/request-log`: the last 200 requests the backend received, for the installer test.
 - The server reports its own version to MCP clients; it was FastMCP's.
 - The build checks that the packaged backend also works as a stdio MCP server.
+- The RL page of the installed app no longer opens a PowerShell window when it reads the GPU.
 - README and INSTALL start with the installer download. The license label now says MIT, as the
   LICENSE file does.
 

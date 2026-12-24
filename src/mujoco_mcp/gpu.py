@@ -65,7 +65,16 @@ _SYSTEM_NAMES = {
 
 
 def _run(cmd: list[str], timeout: float = 10.0) -> str:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=True).stdout
+    # The packaged backend has no console, so without the flag Windows opens a window per call.
+    return subprocess.run(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ).stdout
 
 
 def _number(text: str) -> int | None:
