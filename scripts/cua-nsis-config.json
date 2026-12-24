@@ -6,9 +6,9 @@
     "backend_port": 11324,
     "health_path": "/api/health",
     "diagnostics_path": "/api/v1/diagnostics",
-    "feature_smoke_path": "/api/v1/system/info",
+    "feature_smoke_path": "/api/capabilities",
     "window_title_re": "Mujoco MCP",
     "nsis_glob": "native/target/release/bundle/nsis/Mujoco MCP_*_x64-setup.exe",
-    "bridge_ok_text": "REST bridge reachable",
+    "bridge_ok_text": "Connected",
     "uninstall_registry_filter": "*Mujoco MCP*"
 }

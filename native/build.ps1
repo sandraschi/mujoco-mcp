@@ -110,6 +110,14 @@ if (-not $health -or -not $health.mujoco_available) {
 Remove-Item "$Root\dist\pyi-crash.log" -Force -ErrorAction SilentlyContinue
 Write-Host "  Frozen binary smoke test PASSED" -ForegroundColor Green
 
+# Gate: without a port the same exe is a stdio MCP server; stdout must carry JSON-RPC only
+$oldMcpPort = $env:MCP_PORT
+Remove-Item env:MUJOCO_MCP_PORT, env:MCP_PORT -ErrorAction SilentlyContinue
+& "$Root\.venv\Scripts\python.exe" "$Root\scripts\smoke_stdio.py" $frozenExe
+$stdioExit = $LASTEXITCODE
+$env:MUJOCO_MCP_PORT = $oldPort; $env:MCP_PORT = $oldMcpPort
+if ($stdioExit -ne 0) { throw "Frozen binary failed the stdio MCP handshake" }
+
 Pop-Location
 
 # Step 3: Embed in Tauri resources (+ dev fallback) with size gate

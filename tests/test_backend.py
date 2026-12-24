@@ -1,6 +1,7 @@
 """Tests for mujoco-mcp FastAPI backend routes."""
 
 import asyncio
+import json
 import sys
 from pathlib import Path
 
@@ -219,3 +220,24 @@ class TestMcpEndpoint:
 
         assert resp.status_code == 307
         assert resp.headers["location"].endswith("/mcp/")
+
+
+def test_request_log_counts_what_arrived():
+    """The installer smoke test compares two counts, so asking must not add to them."""
+    before = client.get("/api/v1/request-log").json()["count"]
+    client.get("/api/health", headers={"origin": "http://tauri.localhost"})
+    client.get("/api/no-such-route")
+    after = client.get("/api/v1/request-log").json()
+    assert after["count"] == before + 2
+    health, missing = after["requests"][-2:]
+    assert (health["path"], health["origin"]) == ("/api/health", "http://tauri.localhost")
+    assert (health["status"], missing["status"]) == (200, 404)
+
+
+def test_every_part_of_a_release_has_the_same_version():
+    repo = Path(__file__).resolve().parent.parent
+    version = client.get("/api/health").json()["version"]
+    for name in ("native/tauri.conf.json", "mcpb/manifest.json", "manifest.json", "glama.json"):
+        assert json.loads((repo / name).read_text(encoding="utf-8"))["version"] == version, name
+    for name in ("pyproject.toml", "mcpb/pyproject.toml"):
+        assert f'\nversion = "{version}"\n' in (repo / name).read_text(encoding="utf-8"), name

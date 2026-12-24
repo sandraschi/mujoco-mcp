@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from mujoco_mcp.server import _SKILLS_DIR, VERSION, mcp, sim_status
 from mujoco_mcp.server import JOBS_DIR as _JOBS_DIR
 from web_sota.backend.log_buffer import activity_log
+from web_sota.backend.request_log import REQUEST_LOG_PATH, RequestLog
 from web_sota.backend.routes.ai import router as ai_router
 from web_sota.backend.routes.logging import router as logging_router
 from web_sota.backend.routes.models import router as models_router
@@ -67,6 +68,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.add_middleware(RequestLog)
 
 app.include_router(ai_router)
 app.include_router(logging_router)
@@ -122,6 +125,11 @@ async def diagnostics():
         "system": {"windows": sys.platform == "win32"},
         "errors": [],
     }
+
+
+@app.get(REQUEST_LOG_PATH)
+async def request_log():
+    return {"count": RequestLog.count, "requests": list(RequestLog.entries)}
 
 
 @app.get("/api/status")
