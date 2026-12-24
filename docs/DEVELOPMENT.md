@@ -56,6 +56,23 @@ without updating the transition functions.
 - Backend binary: `{repo}-backend.spec` (PyInstaller). Keep `strip=False`,
   `upx=False`, `noarchive=True`.
 - `just build-native` + `just cua-nsis-test` (pywinauto smoke) before release.
+- `just build-native` needs Rust, Tauri 2, WebView2 and the MSVC Build Tools. Config:
+  `native/tauri.conf.json` (`beforeDevCommand` runs Vite on 11047, the backend is
+  `resources/mujoco-mcp-backend.exe`).
+- `.\mcpb\pack.ps1` wipes `mcpb/src`, recopies it, checks it and packs the `.mcpb`.
+
+### Release
+
+1. Set the version in `pyproject.toml`, `mcpb/pyproject.toml`, `src/mujoco_mcp/server.py`,
+   `native/tauri.conf.json`, `mcpb/manifest.json`, `manifest.json`, `glama.json` and
+   `.claude-plugin/plugin.json` (a test compares them), date the CHANGELOG section, commit.
+2. From that clean commit: `just build-native`, `.\mcpb\pack.ps1`, then
+   `uv run python scripts/smoke_stdio.py` on the unpacked bundle's start command.
+3. `just cua-nsis-test` installs the new installer and walks its pages on the real desktop. A
+   rebuild needs a new run.
+4. Copy both files to `dist/mujoco-mcp-<version>-setup.exe` and `dist/mujoco-mcp-<version>.mcpb`,
+   and run `scripts/check-release-gate.ps1 -Local` from mcp-central-docs.
+5. `gh release create v<version>` with both files and `SHA256SUMS.txt`, then the gate without `-Local`.
 
 ## RL Extras
 

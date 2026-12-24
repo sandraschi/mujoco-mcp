@@ -19,6 +19,7 @@ mcpb/src/
 models/
 jobs/
 reports/
+cua-reports/
 .coverage
 
 # editor and agent backup files

@@ -2,6 +2,181 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-12-24)
+
+### Release preparation (2026-12-24)
+- The `.mcpb` starts through `uv`, which installs what the server needs. Before, it ran plain
+  `python` and failed wherever the packages were not already installed.
+- `GET /api/v1/request-log`: the last 200 requests the backend received, for the installer test.
+- The server reports its own version to MCP clients; it was FastMCP's.
+- The build checks that the packaged backend also works as a stdio MCP server.
+- README and INSTALL start with the installer download. The license label now says MIT, as the
+  LICENSE file does.
+
+### The installer, built and tested (2026-12-24)
+- The desktop app's backend has its own port, 11324 (`mujoco-mcp-native` in the fleet's port
+  registry), so the installed app and the dev server on 11046 run side by side. Under
+  `tauri dev` the app still uses 11046. A test keeps the app's parts on the same port.
+- Model Editor: the handles to move, rotate and scale a body never appeared (three.js changed
+  how they are added to a scene). They do now, and a drag changes the body's position.
+- The app starts its backend only from `resources/`, and logs every reason it cannot start.
+- `native/build.ps1`: installs from `bun.lock` instead of running npm, tests the backend on a
+  free port instead of 11999, and no longer stops at a harmless warning in Windows PowerShell.
+- Checked on Windows 11 beside a running dev server: silent install, all 18 pages, a live
+  simulation, install over the running app, closing, and uninstall while running.
+
+### The desktop app works (2026-12-23)
+- Port 11046 at start: the app uses a healthy mujoco-mcp backend that is already running, ends
+  only its own leftovers, and otherwise names the program holding the port in
+  `backend-spawn.log`. The old "kill whatever holds the port" command never worked and is gone
+  (it is forbidden fleet-wide), as is the admin step that could not be reached.
+- Closing the app ends its whole backend. Before, only the launcher part was ended.
+- The page asked itself, not the backend, for `/api/...` and always showed Offline in the app.
+- The packaged backend crashed on import: the spec stripped package metadata `httpx2` needs.
+  It now starts, and is 67 MB instead of 1 GB (torch is left out, so no RL training there).
+- Simulations run in the packaged backend, which was not able to start its own sim runner.
+  Its models and jobs are kept in `%LOCALAPPDATA%\com.sandraschi.mujoco-mcp`.
+- A crash in the packaged backend or a sim goes to its log and ends the process; before, an
+  "Unhandled exception in script" box kept it hanging.
+- `native/build.ps1` checks that the packaged backend answers `/api/health` with MuJoCo.
+- Checked on Windows 11 by starting the built app: normal start with a live humanoid sim, a
+  hung leftover backend on the port, another program on the port, and a running dev backend.
+  The installer itself was not built.
+
+### Reads refused by Windows, and Windows checks (2026-12-22)
+- `training_status` reported a healthy training run as unreadable when a poll landed on the
+  instant the trainer replaces `rl_status.json`. It now reads again, as `get_state` does.
+- The 3D viewer's stream skipped a state whose read was refused (for good, if it was the last
+  one) and ended when the refusal hit the file's `stat`. It now reads again in both cases.
+- `MUJOCO_LOG.TXT` is no longer tracked: MuJoCo appends to it on every test run.
+- Checked on Windows 11 with an RTX 4090: `free_gpu`'s end action on a CUDA process (979 MiB
+  freed, a system process refused), its Ollama unload step on one model, and `native_viewer`
+  (open, close, reopen; closing the window by hand leaves the sim running).
+
+### GPU panel and tools (2026-12-22)
+- `gpu_status` and `free_gpu` (26 tools): see what holds the GPU and clear it before RL
+  training. Unloads Ollama's models; ends a program only when its pid is named, it holds GPU
+  memory, and it is not a system process, Ollama or one of this server's own.
+- RL page: a GPU panel with free memory, the holders, "Unload" for Ollama and a two-click
+  "End" per program.
+
+### CUDA torch on Windows (2026-12-22)
+- The `rl` group now names `torch` and takes it from PyTorch's CUDA 13.2 index on Windows
+  (`[tool.uv.sources]`), where PyPI's wheel is CPU-only. Linux and macOS keep PyPI's wheel.
+  `uv.lock` therefore holds two torch versions: PyPI's for Linux/macOS and the `+cu132`
+  build for Windows.
+- `fleet-start.config.ps1` syncs the `rl` group too, so a start no longer uninstalls it.
+
+### Compose page in the webapp (2026-12-21)
+- New page **Compose** (`/compose`): a top view of the scene where props and depot robots
+  are added, dragged into place (5 cm snap) and edited (name, position, yaw, mass, colour,
+  fixed, and each prop's own sizes). It builds through `compose_scene`, shows the result
+  with any physics notes, starts the scene as a simulation and links to it in the 3D Viewer.
+  A scene built earlier can be loaded back from the depot and rebuilt under its name.
+- The 3D Viewer takes the job to show from the address: `/viewer?job=<id>`.
+- `compose_scene`: an unnamed robot whose depot name is not a valid body name (`franka-panda`,
+  `2link`) was refused; its default name is now cleaned up (`franka_panda_1`, `m2link1`).
+- The map draws each robot at its real footprint: the convex outline of its geoms in the
+  pose its file starts in, each geom counted by its bounding box (so a mesh counts as the
+  box around it). A depot model used as the base is outlined behind the items, as one
+  convex outline of everything in it. New backend route `GET /api/models/footprints`
+  (outline and height per depot model, kept until the model's file changes).
+
+### Props and composed scenes (2026-12-21)
+- New tool `compose_scene(name, items, base="empty")`: builds a new depot model from a base
+  plus props and depot robots, since a running sim cannot take new objects. Robots keep
+  their joints, actuators and keyframes under a name prefix; their own floor, lights and
+  sky are left out; the same robot can be placed more than once. The result is stored as a
+  self-contained folder and runs with `start_sim`.
+- New tool `list_props()`: nine parametric props (box, ball, cylinder, capsule, ramp,
+  stairs, table, wall, hurdle). 24 tools.
+- An empty scene takes the physics options of its first robot (attaching would otherwise
+  drop them: the Go2 ships `impratio` 100 and an elliptic cone). Robots whose options differ
+  from the scene's are listed in `notes`.
+- Checked with the Menagerie Go2 and H1: each alone in a composed scene steps as in its own
+  file (Go2 identical, H1 within 4e-6 over 1000 steps); a scene with two Go2, an H1 and every
+  prop compiles, renders and stays finite. No webapp page for composing yet: the tools are
+  reachable from an MCP client and the REST bridge.
+
+### Native viewer (2026-12-21)
+- New tool `native_viewer(job_id, action="open" | "close" | "status")`: opens MuJoCo's own
+  desktop viewer window on a running sim, on the machine the server runs on. The window
+  lives in the sim's runner process and is redrawn at up to 60 Hz. On a machine without a
+  display the tool answers `unavailable` and the sim keeps running (MuJoCo's viewer would
+  otherwise end the process). 22 tools.
+- The 3D Viewer page has an "Open MuJoCo window" / "Close MuJoCo window" button for the
+  selected job. It shows the reason when no window can be opened, and after a reload it
+  still knows the window is open.
+- Checked on Linux under a virtual display (Xvfb, software GL): open, draw, close, sim keeps
+  stepping, through the tool and through the button in a headless browser. Not checked on
+  Windows or with a real GPU.
+
+### Follow-up pass (2026-12-20)
+- **Jobs survive a backend restart**: `list_jobs` and `stop_sim` find runners by job folder
+  (a job whose `state.json` is fresh counts as running), not only the in-memory table.
+- **Deep links**: the backend serves `index.html` for webapp routes such as `/viewer` (they
+  returned 404). `/mcp` without the trailing slash redirects to `/mcp/` (it returned 405).
+- **URDF mesh references are fetched** (`package://`, relative and http paths) into the model
+  folder and the staged URDF is pointed at them.
+- **Viewer assets**: `GET /api/simulations/{job}/assets` replaces `/meshes`. One binary file
+  (quantised vertices, served gzipped) carries meshes, height fields and textures; the Go2 went
+  from 16.4 MB of JSON to 1.5 MB on the wire. Height fields are drawn; textures are drawn on
+  planes and on meshes that carry texture coordinates. The camera ignores floors and bodies that
+  have fallen out of the scene.
+- **RL tasks**: `train_policy(reward="auto")` (new default) picks a per-robot task for the seeded
+  models: cartpole, hopper, walker2d, ant and humanoid follow the Gymnasium v5 reward and
+  termination definitions; `go2` and `h1` are basic forward-walking tasks (speed, alive bonus,
+  control cost, fall detection), not tuned gaits. Other models fall back to `upright`.
+- **Tool annotations reach clients**: they were passed under keys the protocol does not know
+  (`readonly`), so no tool ever carried a hint. Now `readOnlyHint` / `destructiveHint`.
+- **FastMCP `>=4.2,<5`** (was `>=3.4.4,<4`; MCP SDK 2.x). FastMCP 4 removed `ctx.sample`
+  (MCP deprecated sampling, SEP-2577), so the five AI tools now go through one helper: local
+  Ollama answers first, and only when it is down is the client's model borrowed (through the
+  session on an older protocol, through an `InputRequiredResult` round trip on 2026-07-28).
+  Before this fix the bump made them fall to Ollama on a swallowed
+  `AttributeError`.
+- RobotCraft's 6 s Go2 trot was re-measured against the real-time runner on MuJoCo 4.2:
+  1.21 to 1.23 m, upright (tuned at 1.16 m on 3.9). No retune.
+
+### MuJoCo 4.x and defect pass (2026-12-20)
+- **MuJoCo `>=4.2,<5`** (was `>=3.2`, locked 3.9.0). Suite and live runs verified on 4.2.0.
+- **Depot holds whole models**: `load_model`, the REST model routes, `discover_model` and
+  `scripts/seed_depot.py` fetch the top-level file with its `<include>` files, meshes, textures
+  and height fields into `models/<name>/`, compile it, and register it only if it compiles.
+  Menagerie robots (Unitree H1, Go2) now load; before, only `scene.xml` was copied and the model
+  crashed at `start_sim`. Depot names are validated (no path separators). Existing flat
+  `models/<name>.xml` entries keep working.
+- **`run_population` applies its sweeps**: `sweep.json` was written and never read, so every
+  variant ran identical physics and no job ever finished. Each job now applies its variant
+  (gravity, timestep, damping, friction, wind, density, viscosity), runs `duration` sim seconds
+  and completes. An unknown parameter is refused. A crashed job is reported as crashed.
+- **Real-time pacing**: the runner paces sim time against the wall clock (`speed`, default 1.0;
+  0 = flat out). It used to sleep half a timestep per step, about 1.7x real time at 2 ms.
+- **3D viewer**: MuJoCo's Z-up frame and (w, x, y, z) quaternions are converted (models lay on
+  their side); real geoms and meshes are drawn instead of one sphere per body; the camera frames
+  the model. The viewer socket pushes state at up to 30 Hz (it waited up to 5 s per update).
+- **`train_policy` runs in the background** and returns a job id; new `training_status` tool.
+  Rewards `upright`, `forward`, `still` replace `qpos[0] - |qvel[0]|`; actions are scaled to
+  each actuator's ctrlrange; episodes are truncated, not terminated, at the step limit.
+- **Rendering**: a missing GL context no longer kills a `render=True` job; frames are capped at
+  the newest 200.
+- **`state.json` is written atomically** (temp file + rename).
+- Webapp: Population page polls until the jobs finish and offers the supported parameters; RL
+  page polls training progress and has a reward selector. `bun test tests` added.
+- Docs: tool count 21, depot layout, state fields (no contacts), URDF scope corrected.
+
+### Hardening (assfix 2026-10-05, score 51 → 96)
+- Launcher: reverted `fleet-start.config.ps1` regression (`UvicornTarget` back to
+  `web_sota.backend.server:app`, `FrontendPort` back to 11047); fixed `mcpb-pack`
+  recipe to pass `{{REPO_DIR}}` to `scripts/mcpb-pack.ps1` (was empty `$RepoRoot`)
+- Backend: parent lifespan now enters the mounted MCP router lifespan (BUG-038 class);
+  new `GET /api/status`, `GET /api/llm/discover|models|onboarding`,
+  `POST /api/chat/stream` + `/api/llm/chat/stream` (SSE), `POST /api/shutdown`
+  (all live-probed: 200s, stream ends `[DONE]`, shutdown exits the process)
+- Webapp: `data-testid` coverage to ≥3 on Logging, Skills, Help, RLPlayground, ModelEditor
+- Deleted 3 stale `.bak` files; reports in `reports/` + `docs/assess-reports/`
+- Deferred: domain skill rebuild (`skillbuild mujoco-mcp` - runt + thin, tool count drift 14→20)
+
 ### Added (2026-09-02)
 - Registered `nori_a3` in the model depot (`load_model`) — the real Nori A3 robot, expanded
   from Nori Robotics' own vendored `nori_description` xacro (see `norirobotics-mcp`

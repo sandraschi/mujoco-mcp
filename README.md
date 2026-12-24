@@ -1,22 +1,24 @@
 # mujoco-mcp
 
-**General-purpose MuJoCo[^1] physics simulation via MCP. Load any MJCF[^2] model, control actuators, monitor state — through 20 MCP tools with AI workflows, a web dashboard, and a Tauri/NSIS native installer.**
+**General-purpose MuJoCo[^1] physics simulation via MCP. Load any MJCF[^2] model, control actuators, monitor state - through 26 MCP tools with AI workflows, a web dashboard, and a Tauri/NSIS native installer.**
 
 [![CI](https://github.com/sandraschi/mujoco-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/sandraschi/mujoco-mcp/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![FastMCP](https://img.shields.io/badge/FastMCP-4.2-blue)](https://github.com/jlowin/fastmcp)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > **First time?** Complete [docs/ONBOARDING.md](docs/ONBOARDING.md) before expecting live host calls — it covers `mujoco_available: false` → MOCK → live.
 
-mujoco-mcp exposes the MuJoCo physics engine as an MCP server. Load any MJCF model (with its includes and meshes; a URDF is fetched with the meshes it references), start and stop simulations, read full state (positions, velocities, body poses, sensors), apply joint torques or position targets, and export render frames. The server manages a model depot, a job queue, and a per-job state machine so agents can run concurrent or sequential sims without collision. When MuJoCo is not installed the server still starts (`status: "degraded"`, `mujoco_available: false`) and the dashboard shows **MOCK** sample data (Joe Mocky / Sandra Mockinger) until you `uv sync` + MSVC fix.
+mujoco-mcp exposes the MuJoCo physics engine as an MCP server. Load any MJCF model (with its includes and meshes; a URDF is fetched with the meshes it references), start and stop simulations, read full state (positions, velocities, body poses, sensors), apply joint torques or position targets, and export render frames. The server manages a model depot, a job queue, and a per-job state machine so agents can run concurrent or sequential sims without collision. When MuJoCo is not installed the server still starts (`status: "degraded"`, `mujoco_available: false`) and the dashboard shows **MOCK** sample data (Joe Mocky / Sandra Mockinger) until MuJoCo is installed.
+
+**New in 0.4.0:** a Windows installer with everything inside, a Compose page and `compose_scene` to build scenes from props and depot robots, MuJoCo's own desktop viewer on a running sim, RL training that runs as a background job with per-robot tasks, and a GPU panel. Details: [CHANGELOG.md](CHANGELOG.md).
 
 **New in 0.3.0:** Real-Time 3D WebGL Viewer with WebSocket state streaming, Trajectory Recorder + Timeline Playback, Population Runner for parallel parameter sweeps, Gestural MJCF Editor with TransformControls, RL Training Playground (PPO/SAC via stable-baselines3), plus two MuJoCo-specific pages (MuJoCo & Fleet) in the 18-page dashboard.
 
 ## Table of Contents
 
-- [Quick Start](#quick-start)
+- [Install](#install)
 - [Stack](#stack)
 - [MuJoCo — History, Community & Comparison](#mujoco--history-community--comparison)
 - [Fleet Integration — VR / Sim / Robotics](#fleet-integration--vr--sim--robotics)
@@ -27,21 +29,23 @@ mujoco-mcp exposes the MuJoCo physics engine as an MCP server. Load any MJCF mod
 - [Ports](#ports)
 - [Footnotes](#footnotes)
 
-## Quick Start
+## Install
 
-```powershell
-# 1. Clone and enter
-git clone https://github.com/sandraschi/mujoco-mcp
-cd mujoco-mcp
+1. Download **`mujoco-mcp-<version>-setup.exe`** from the [latest release](https://github.com/sandraschi/mujoco-mcp/releases/latest).
+2. Run it. The installer is not code-signed, so Windows may show a SmartScreen warning:
+   choose **More info > Run anyway**.
+3. Open **Mujoco MCP** from the Start menu.
 
-# 2. Run the MCP server (stdio)
-uv run python -m mujoco_mcp
+That installs the dashboard, the backend and MuJoCo itself for your Windows user, without admin
+rights. RL training is not included (it needs PyTorch): for that, run from source.
 
-# 3. Or launch the full web dashboard
-.\start.ps1
-```
+**Only want the simulation tools inside Claude?** The `.mcpb` file on the same page adds the MCP
+server to Claude Desktop, without the dashboard. It needs [uv](https://docs.astral.sh/uv/).
 
-Open theDashboard at `http://127.0.0.1:11047` → **MuJoCo** (engine deep dive) → **Fleet** (where this fits in 213-repo fleet).
+Other ways to install, and problems: [INSTALL.md](INSTALL.md). Running from source, building and
+releasing: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+After starting it, open **MuJoCo** (engine deep dive), then **Fleet** (where this fits in the 213-repo fleet).
 
 ## Stack
 

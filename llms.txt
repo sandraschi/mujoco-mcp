@@ -1,6 +1,6 @@
 # mujoco-mcp
 
-A general-purpose MuJoCo physics simulation server via MCP (20 tools + 3 Prefab cards) — see `docs/ONBOARDING.md` for wrappee/account quickstart.
+A general-purpose MuJoCo physics simulation server via MCP (26 tools + 3 Prefab cards) - see `docs/ONBOARDING.md` for wrappee/account quickstart.
 
 ## Tools
 - sim_status / load_model / start_sim / stop_sim / get_state / apply_control — sim lifecycle

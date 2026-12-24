@@ -2,6 +2,19 @@
 
 Installer builds (`just build-native`), newest first: what failed, why, and the fix.
 
+## 2026-12-24 - 0.4.0, first release with an installer
+
+Files: `mujoco-mcp-0.4.0-setup.exe` and `mujoco-mcp-0.4.0.mcpb`, built from the tagged commit. Sizes
+and checksums are on the release page, the smoke test result is in `cua-reports/` (not in git).
+
+| Problem | Cause | Fix |
+|---|---|---|
+| The `.mcpb` could not start on a PC without the Python packages | Its manifest ran plain `python` | It runs `uv run --no-dev`; checked with an MCP handshake from a clean unpack |
+| `mcpb/pack.ps1` stopped at its launch check | `server.py` uses relative imports and cannot be run as a file | The manifest names `__main__.py` |
+| `pyproject.toml` was on the bundle's old ignore list | `mcpb/.mcpbignore` was out of step with the repo's | Synced by `pack.ps1` |
+| The smoke test was version 13, without the packages it needs | Never updated | Version 20, packages added for Windows, `GET /api/v1/request-log` for its proof |
+| The packaged backend was never checked as a stdio server | No such step | `scripts/smoke_stdio.py`, run by `native/build.ps1` |
+
 ## 2026-12-24 - 0.3.0, first installer since the desktop app was repaired
 
 Result: `Mujoco MCP_0.3.0_x64-setup.exe`, 66 MB, built in about 4 minutes. Not released.

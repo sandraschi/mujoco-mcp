@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-12-24)
+
+### Release preparation (2026-12-24)
+- The `.mcpb` starts through `uv`, which installs what the server needs. Before, it ran plain
+  `python` and failed wherever the packages were not already installed.
+- `GET /api/v1/request-log`: the last 200 requests the backend received, for the installer test.
+- The server reports its own version to MCP clients; it was FastMCP's.
+- The build checks that the packaged backend also works as a stdio MCP server.
+- README and INSTALL start with the installer download. The license label now says MIT, as the
+  LICENSE file does.
+
 ### The installer, built and tested (2026-12-24)
 - The desktop app's backend has its own port, 11324 (`mujoco-mcp-native` in the fleet's port
   registry), so the installed app and the dev server on 11046 run side by side. Under
@@ -164,7 +175,7 @@
   (all live-probed: 200s, stream ends `[DONE]`, shutdown exits the process)
 - Webapp: `data-testid` coverage to ≥3 on Logging, Skills, Help, RLPlayground, ModelEditor
 - Deleted 3 stale `.bak` files; reports in `reports/` + `docs/assess-reports/`
-- Deferred: domain skill rebuild (`skillbuild mujoco-mcp` — runt + thin, tool count drift 14→20)
+- Deferred: domain skill rebuild (`skillbuild mujoco-mcp` - runt + thin, tool count drift 14→20)
 
 ### Added (2026-09-02)
 - Registered `nori_a3` in the model depot (`load_model`) — the real Nori A3 robot, expanded
